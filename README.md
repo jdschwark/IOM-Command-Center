@@ -1,22 +1,18 @@
-# IOM Command Center — Ultimate Idle Obelisk Miner Progression Tool
+# IOM Command Center
 
-A 100% local, zero-dependency progression advisor and all-in-one calculator suite built from the official [Idle Obelisk Miner Wiki](https://shminer.miraheze.org/wiki/Welcome_to_the_official_Idle_Obelisk_Miner_wiki!) and community calculators (World 3 Checklist, World 4 Prep, Best Floor v3.4.2, Efishansy, Let's Go Fishing v2.0.6, Star Gain Checklist, Ultimate Gem Calculator v2.2, Frogger Gem Rate, and Bar Calculator).
+An all-in-one, 100% client-side progression planner & calculator suite for **Idle Obelisk Miner** (`v2.2+` `EXPORTSTATS` JSON compatible).
 
-## How to Open
-- **Easiest (Recommended):** Double-click **`IOM Command Center.html`** (self-contained single file — works offline in Chrome/Safari/Edge with zero server required).
-- **Sharing with friends:** Send **`IOM Command Center (Shareable).html`** (clean copy with no personal saves or name).
-- **Or via local server:** Double-click `Launch IOM Tool.command` to open on `http://127.0.0.1:8765`.
+**Live App:** https://jdschwark.github.io/IOM-Command-Center/
 
-## How to Export Your Save JSON From the Game
-1. In Idle Obelisk Miner, open **Stats** and scroll to the bottom, then tap **Export Stats to JSON** (or redeem code `EXPORTSTATS` in Options).
-2. Drag & drop the `.json` file, click **Paste from Clipboard**, or paste directly into the app.
-3. Values not exported by `EXPORTSTATS` (like T1/T2 Notices Done, Ticks/Sushi, Farming Mode, and manual checklist items) are highlighted in **amber `✏️ Manual Inputs` panels** and auto-saved locally.
+## How to Use
+1. In Idle Obelisk Miner, go to **Stats → Export Stats to JSON** (or redeem code `EXPORTSTATS`).
+2. Open the live site and drag-and-drop your `.json` file or paste it straight from your clipboard.
+3. Everything runs **100% locally in your browser** — your save JSON is never uploaded to any server, and your manual settings auto-save in your browser's `localStorage`.
 
-## What's Inside (7 Tabs)
-1. **🧭 Next Steps & Roadmap:** Dynamic prioritized action feed, Obelisk Armor/HP readiness calculator, upcoming Obelisk unlocks, export-quality warnings, and quick jumps to manual inputs.
-2. **✅ Auto-Checklists:** Frugal Leopard's World 3 Checklist, Hayez's World 4 Prep, Breakpoint Side Quests, and World 1–2 Core — auto-checked from your JSON + highlighted clickable manual items.
-3. **⛏️ Best Floor (v3.4.2):** Exact Ore & Vein floor optimizer across all 132 floors with negative modifiers, Void Portal verdict, and One-Shot checks.
-4. **🎣 Fishing Optimizer:** *Let's Go Fishing v2.0.6* Gem & Fish ROI ranker, *Efishansy* Sushi Printing & optimal drone placement, all 11 Docks & Legendary odds, all 44 Fish, and Notices.
-5. **✨ Stars & Black Hole:** Exact `CALC_RAW_STAR_GAIN` & `CALC_RAW_SUPERSTAR_GAIN` LAMBDAs, Offline/Online/Spooning modes, What-If simulator, best non-penalized floors for all 23 stars, and Black Hole 1–20 roadmap.
-6. **💎 Gems, Frogger & Bars:** Gem/hr & Gem/day breakdown, milestone time-to-save, Frogger Net Gem Rate curve, and BoP vs Transmuter Bar Optimizer.
-7. **🔍 Systems Audit:** Full searchable inspector of your 70 Skill Tree nodes, 27 Statues, 52 Challenges, 11 Drones, 16 Pets, 37 Archaeology Idols, 31 Relics, and 6 Gem Upgrades.
+## Included Tools
+- **Next Steps & Auto-Synced Checklists:** Dynamic priority feed, World 1–3 checklists, Beth/Hayez World 4 Readiness Gatekeeper (`-80%` speed debuff check), and World 4 & Arcanist guide.
+- **Ores, Bars & Veins:** Best Ore & Vein Floor optimizer (Void Portal math), Tab Atkins BoP vs Transmuter Breakpoint calculator, and Contracts / Prestige XP.
+- **Fishing:** Let's Go Fishing Gem & Fish ROI, Efishansy Sushi Printing + Piggy's 5-Stage Milestones, Docks & Legendary Odds, and Tribute Bottleneck Planner.
+- **Stars & Black Hole:** Exact Star & Super Star LAMBDAs, Black Hole 1–20 ETA, What-If Simulator, and `Ctrl+F` On vs Off Star Card Farming comparison.
+- **Gems:** Ultimate Gem Calc v2.2 (with Elixir crit 10x buff uptime), Lootbug Buy vs Skip EV Table (including Semerid's Item Chest formula), Tab Atkins Cherry vs D20, and Frogger Net Gem Curve.
+- **Other Calculators:** Obelisk Fight Simulator, Overnight AFK Planner (Freebie/Lootbug cap overflow + per-drone fuel burn), Skill Tree Path & Gem Cost, Drone Grade & Card/Shard Odds, Divine Relic Reroll Solver, and Seasonal Event Wave 100 Budget Optimizer.
