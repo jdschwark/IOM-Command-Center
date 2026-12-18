@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IOM Command Center — Ultimate Idle Obelisk Miner Progression Tool</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header & Import Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">⛏️</div>
+        <div>
+          <h1>IOM Command Center</h1>
+          <p class="brand-sub">Ultimate Idle Obelisk Miner Progression &amp; Optimizer</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="saveMetaBadge" class="save-badge hidden"></div>
+        <button id="btnOpenImport" class="btn btn-primary">
+          <span>📥</span> Upload / Paste JSON
+        </button>
+        <select id="sampleSelect" class="select-compact" title="Load a sample or saved profile">
+          <option value="">Load Profile / Demo…</option>
+          <option value="jeremy_latest">Jeremy's Latest (Ob64 · BH2 · v2.2.64)</option>
+          <option value="jeremy_ob60">Earlier Snapshot (Ob60 · BH0 · v2.2.52)</option>
+          <option value="jeremy_ob48">Early W3 Snapshot (Ob48 · BH0 · v2.2.52)</option>
+          <option value="endgame_w4">Endgame W4 Reference (Ob71 · BH22)</option>
+        </select>
+        <a href="https://shminer.miraheze.org/wiki/Welcome_to_the_official_Idle_Obelisk_Miner_wiki!" target="_blank" rel="noopener" class="btn btn-ghost" title="Open Official IOM Wiki">
+          Wiki ↗
+        </a>
+      </div>
+    </header>
+
+    <!-- Persistent KPI Ribbon (populated when save loaded) -->
+    <section id="kpiRibbon" class="kpi-ribbon hidden"></section>
+
+    <!-- Main Navigation Tabs -->
+    <nav id="mainNav" class="tab-nav hidden" role="tablist">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="next-steps">🧭 Next Steps</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="checklists">✅ Checklists</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="best-floor">⛏️ Ores, Bars &amp; Veins</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="fishing">🎣 Fishing</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="stars">✨ Stars &amp; BH</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="gems-bars">💎 Gems</button>
+      <button id="btnOtherTab" class="tab-btn" role="tab" aria-selected="false" aria-haspopup="menu" aria-expanded="false" data-tab="audit">📦 Other ▾</button>
+    </nav>
+
+    <!-- Dropzone Hero (shown before first import or when empty) -->
+    <main id="mainContent" class="main-content">
+      <section id="welcomeHero" class="welcome-hero">
+        <div class="hero-card" id="heroDropZone">
+          <div class="hero-glow"></div>
+          <div class="hero-badge">v2.2+ EXPORTSTATS Compatible · 100% Local &amp; Private</div>
+          <h2>Drop your Idle Obelisk Miner JSON here</h2>
+          <p class="hero-desc">
+            In-game, open <strong>Stats → Export Stats to JSON</strong> (or redeem code <code>EXPORTSTATS</code>),
+            then paste or drop the JSON below. Instant next steps, auto-checked World 3/4 roadmaps,
+            Best Floor Ore/Vein optimizer, Fishing &amp; Legendary odds, Star/Black Hole math, and Gem/Bar calculators — all synced automatically.
+          </p>
+
+          <div class="import-controls">
+            <label class="btn btn-primary btn-lg file-label">
+              <span>📂</span> Choose JSON File
+              <input type="file" id="heroFileInput" accept=".json,application/json,text/plain" hidden />
+            </label>
+            <button id="btnPasteClipboard" class="btn btn-secondary btn-lg">
+              <span>📋</span> Paste from Clipboard
+            </button>
+            <button id="btnLoadLatest" class="btn btn-gold btn-lg">
+              <span>⚡</span> Load Jeremy's Latest Save (Ob64)
+            </button>
+          </div>
+
+          <div class="paste-box-wrap">
+            <textarea id="heroPasteArea" rows="4" placeholder='Or paste your {"version":"v2.2.64","time":...,"stats":{...}} JSON directly here and click Analyze…'></textarea>
+            <button id="btnHeroAnalyze" class="btn btn-primary">Analyze JSON →</button>
+          </div>
+          <div id="heroError" class="error-banner hidden"></div>
+
+          <div class="feature-pills">
+            <span>🧭 Dynamic Next-Steps Engine</span>
+            <span>✅ Auto-Checked W3 &amp; W4 Prep</span>
+            <span>⛏️ Best Floor v3.4.2 (86 Ores &amp; 21 Veins)</span>
+            <span>🎣 Efishansy &amp; Legendary Catch Odds</span>
+            <span>✨ Exact Star &amp; Super Star LAMBDAs</span>
+            <span>💎 Gem/hr, Frogger &amp; BoP vs Transmuter</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab Panels Container -->
+      <section id="tabPanels" class="tab-panels hidden">
+        <div id="panel-next-steps" class="tab-panel active"></div>
+        <div id="panel-checklists" class="tab-panel"></div>
+        <div id="panel-best-floor" class="tab-panel"></div>
+        <div id="panel-fishing" class="tab-panel"></div>
+        <div id="panel-stars" class="tab-panel"></div>
+        <div id="panel-gems-bars" class="tab-panel"></div>
+        <div id="panel-audit" class="tab-panel"></div>
+      </section>
+    </main>
+
+    <!-- Upload / Paste Modal -->
+    <div id="importModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="modalBackdrop"></div>
+      <div class="modal-card" id="modalDropZone">
+        <div class="modal-header">
+          <h3>Import Idle Obelisk Miner JSON</h3>
+          <button id="btnCloseModal" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <p class="muted">
+          Export from Idle Obelisk Miner via <strong>Stats → Export Stats to JSON</strong> (or code <code>EXPORTSTATS</code>).
+          Drag &amp; drop a <code>.json</code> file anywhere here or paste below.
+        </p>
+        <div class="modal-btn-row">
+          <label class="btn btn-secondary file-label">
+            <span>📂</span> Browse .json File
+            <input type="file" id="modalFileInput" accept=".json,application/json,text/plain" hidden />
+          </label>
+          <button id="btnModalPaste" class="btn btn-secondary"><span>📋</span> Paste Clipboard</button>
+        </div>
+        <textarea id="modalPasteArea" rows="7" placeholder='Paste JSON here…'></textarea>
+        <div id="modalError" class="error-banner hidden"></div>
+        <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btnExportPrefs" class="btn btn-ghost btn-sm" title="Download your saved manual inputs &amp; checklist ticks as JSON">💾 Backup Setup</button>
+            <label class="btn btn-ghost btn-sm file-label" title="Restore a previously exported setup backup JSON">
+              📥 Restore Setup
+              <input type="file" id="restorePrefsInput" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button id="btnModalCancel" class="btn btn-ghost">Cancel</button>
+            <button id="btnModalAnalyze" class="btn btn-primary">Import &amp; Analyze</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="otherNavMenu" class="nav-dropdown hidden" role="menu" aria-label="Other sections"></div>
+  <div id="globalTooltip" role="tooltip"></div>
+
+  <!-- Scripts (Classic script loading works cleanly on both file:// and http:// with zero build step!) -->
+  <script src="./data/gameData.js"></script>
+  <script src="./engines/parser.js"></script>
+  <script src="./engines/calculators.js"></script>
+  <script src="./engines/progressionEngine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
