@@ -4811,12 +4811,19 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       );
     } else if (m.obeliskLevel < 70) {
       const nextUnlock = window.IOM_DATA.obeliskUnlocks.find((u) => u.ob > m.obeliskLevel);
+      const dmgLevers = ['Relics'];
+      if (m.statueSummary.w1Gilded < 9) dmgLevers.push('Gilding W1 Statues');
+      else if (m.statueSummary.totalPlat < (m.worldsUnlocked >= 3 ? 18 : 9)) dmgLevers.push('Plat Statues');
+      if (m.obeliskLevel >= 64 && (skills[60] || 0) < 1) dmgLevers.push('Obelisk Mincer skill');
+      if (m.telescope >= 2) dmgLevers.push('Scorpio/Taurus stars');
+      if (m.obeliskLevel >= 37) dmgLevers.push('Fishing Notice Damage');
+      if (m.obeliskLevel < 37) dmgLevers.push('Artifacts & Contracts');
       add(
         obAnalysis.armorGapMult <= 3 ? 'HIGH' : 'MEDIUM',
         'Combat / Obelisk',
         `Obelisk ${obAnalysis.nextOb} Armor Wall (${obAnalysis.armorGapMult.toFixed(2)}x Damage Needed)`,
         `Ob${obAnalysis.nextOb} effective armor is ${fmt(obAnalysis.effectiveArmor)} vs your Pickaxe Damage ${fmt(obAnalysis.pickDmg)}.${nextUnlock ? ` Next major unlock at Ob${nextUnlock.ob}: ${nextUnlock.unlock}.` : ''}`,
-        `Boost Pickaxe Damage via Relics, Plat Statues, Obelisk Mincer skill, Scorpio/Taurus stars, and Fishing Notice Damage.`,
+        `Boost Pickaxe Damage via ${dmgLevers.join(', ')}.`,
         `Need ${obAnalysis.armorGapMult.toFixed(2)}x dmg`,
         'Obelisk'
       );
@@ -4863,13 +4870,21 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     if (m.obeliskLevel >= 30 && s.num('chest_items_bonus', 3) < 13) {
       const minos = s.arr('idols_array')[7] || 0;
+      const curItems = s.num('chest_items_bonus', 3);
+      const minosDone = minos >= 5;
       add(
         'HIGH',
         'Gems',
-        `Push Minos Idol Lv 5 & Store Items in Chests to ×13 (Currently ×${s.num('chest_items_bonus', 3)})`,
-        'Save Item Chests until ×13 items/chest! Minos Lv 5 (Arch ~Floor 12) raises your Store Gem Upgrade cap so you can hit ×13.',
-        `Your Minos Idol is Lv.${minos}/5. Max Items Contained In Chests in the Store once unlocked.`,
-        `Minos ${minos}/5`,
+        minosDone
+          ? `Max Store Items in Chests to ×13 (Currently ×${curItems})`
+          : `Push Minos Idol Lv 5 & Store Items in Chests to ×13 (Currently ×${curItems})`,
+        minosDone
+          ? 'Save Item Chests until ×13 items/chest! You already unlocked the cap via Minos Lv 5.'
+          : 'Save Item Chests until ×13 items/chest! Minos Lv 5 (Arch ~Floor 12) raises your Store Gem Upgrade cap so you can hit ×13.',
+        minosDone
+          ? `Buy the remaining Items Contained In Chests levels in the Store (currently ×${curItems}/13).`
+          : `Push Minos Idol to Lv 5 (${minos}/5, Arch ~Floor 12), then buy remaining Items Contained In Chests levels in Store.`,
+        minosDone ? `×${curItems}/13` : `Minos ${minos}/5`,
         'Store'
       );
     }
@@ -4887,12 +4902,18 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     }
 
     if (m.worldsUnlocked < 3 && m.obeliskLevel >= 37) {
+      const w3PrepSteps = [];
+      if (m.statueSummary.w1Plat < 9) w3PrepSteps.push(`finish W1 Plats (${m.statueSummary.w1Plat}/9)`);
+      if (m.fishingRod < 20) w3PrepSteps.push(`push Fishing Boat/Rod (Rod ${m.fishingRod})`);
+      w3PrepSteps.push('unlock the World 3 Monument');
+      const debuffNote = m.w3DebuffRemoved ? '' : ' (stay in W2 floors until T1 Notice #15 clears the -30% W3 debuff)';
+      const actionText = w3PrepSteps[0].charAt(0).toUpperCase() + w3PrepSteps.join(', then ').slice(1) + debuffNote + '.';
       add(
         'HIGH',
         'Next Step',
         `Unlock World 3 Monument (Currently World ${m.worldsUnlocked} · Ob ${m.obeliskLevel})`,
         'Opens World 3 Statues, Orion Star (farm on F65/F69), Tier 2 Fishing path, and Black Hole progression.',
-        'Finish W1 9/9 Plats, push Fishing Boat/Rod & early Arch upgrades, then unlock World 3 (stay in W2 floors until T1 Notice #15 clears the -30% W3 debuff).',
+        actionText,
         `Ob ${m.obeliskLevel} · W${m.worldsUnlocked}`,
         'Guides/Progression_Guide'
       );
@@ -5003,14 +5024,27 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if (m.t2Boat >= 1 && ((legTrib[6] || 0) === 0 || (legTrib[7] || 0) === 0)) {
       const d7 = fishCalc.docks[6];
       const d8 = fishCalc.docks[7];
+      const needD7 = (legTrib[6] || 0) === 0;
+      const needD8 = (legTrib[7] || 0) === 0;
       const d7Poly = d7.fishStats.filter((f) => f.cardLvl >= 3).length;
       const d8Poly = d8.fishStats.filter((f) => f.cardLvl >= 3).length;
+      const targets = [needD7 ? 'Geoduck (D7)' : '', needD8 ? 'Laviathan (D8)' : ''].filter(Boolean);
+      const progParts = [];
+      if (m.fishingRod < 59) progParts.push(`Rod ${m.fishingRod}/60 (push to 59–60)`);
+      if (needD7) progParts.push(`D7 Poly ${d7Poly}/4 (${Math.round(d7.lastFishPct)}%)`);
+      if (needD8) progParts.push(`D8 Poly ${d8Poly}/4 (${Math.round(d8.lastFishPct)}%)`);
+      const enhTips = [];
+      if ((fishEnh[10] || 0) < 10) enhTips.push(`T2 Dock Ticks (${fishEnh[10] || 0}/10)`);
+      enhTips.push('2x/3x Tick Chance');
       add(
         'HIGH',
         'Fishing',
-        `Push Tier 2 Docks: Polychrome D7/D8 & Catch Geoduck / Laviathan`,
-        'D7 Tribute 2 unlocks Golden Gem Bomb (massive gem income spike!). D8 T1/T2 unlock Infernal Ores, Bars, and Infernal Fish!',
-        `Progress: Rod ${m.fishingRod}/60 (push to 59–60), D7 Poly ${d7Poly}/4 (${Math.round(d7.lastFishPct)}%), D8 Poly ${d8Poly}/4 (${Math.round(d8.lastFishPct)}%). Invest gems into T2 Dock Ticks (${fishEnh[10] || 0}/10) & 2x/3x Tick Chance.`,
+        `Push Tier 2 Docks: Catch ${targets.join(' & ')}`,
+        [
+          needD7 ? 'D7 Tribute 2 unlocks Golden Gem Bomb (massive gem income spike!).' : '',
+          needD8 ? 'D8 T1/T2 unlock Infernal Ores, Bars, and Infernal Fish!' : '',
+        ].filter(Boolean).join(' '),
+        `Progress: ${progParts.join(', ')}. Invest gems into ${enhTips.join(' & ')}.`,
         `Rod ${m.fishingRod}/60`,
         'Fishing'
       );
@@ -5061,13 +5095,16 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         );
       }
     } else if (!m.bhUnlocked && m.worldsUnlocked >= 3) {
+      const teleDone = m.telescope >= 18;
       add(
         'CRITICAL',
         'Stargazing',
-        'Unlock the Black Hole (Telescope 18 + Super Star Upgrade #13)',
+        teleDone ? 'Unlock the Black Hole (Buy Super Star Upgrade #13)' : 'Unlock the Black Hole (Telescope 18 + Super Star Upgrade #13)',
         'BH1 enhances Frogger Drone (unlocks Lootfrogs!) and unlocks an entire permanent progression tree.',
-        `Your Telescope is Lv.${m.telescope}/18. Farm Super Stars with Starburst + Elixir drones.`,
-        `Telescope ${m.telescope}/18`,
+        teleDone
+          ? 'Farm Super Stars with Starburst + Elixir drones to buy Super Star Upgrade #13!'
+          : `Push Telescope (${m.telescope}/18) and farm Super Stars with Starburst + Elixir drones for Super Star Upgrade #13.`,
+        teleDone ? 'SS Upg #13' : `Telescope ${m.telescope}/18`,
         'Stargazing#Black_Hole'
       );
     }
@@ -5082,9 +5119,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if (unmaxedGemUpg.length > 0) {
       gemRecs.push(`Max unmaxed Gem Upgrades: ${unmaxedGemUpg.map((g) => `${g.name} (${gemUpg[g.idx] || 0}/${g.baseCap + gemCapAdd})`).slice(0, 3).join(', ')}`);
     }
-    if (m.worldsUnlocked >= 3) {
+    if (m.obeliskLevel >= 37) {
       const fishRoi = window.IOM_CALC.calcFishingROI(profile);
-      if ((legTrib[5] || 0) === 2) gemRecs.push('Hold 750k Gems for Cthulhu (D6) Tribute 2 (4th Drone Slot!)');
+      if (m.worldsUnlocked >= 3 && (legTrib[5] || 0) === 2) gemRecs.push('Hold 750k Gems for Cthulhu (D6) Tribute 2 (4th Drone Slot!)');
       if (fishRoi.topEnhances.length > 0) {
         const top3 = fishRoi.topEnhances
           .slice(0, 3)
@@ -5092,7 +5129,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           .join(' → ');
         gemRecs.push(`Best Fishing Gem ROI (Dock ${fishRoi.targetDock.dock}): ${top3}`);
       }
-      if ((legTrib[6] || 0) === 2) gemRecs.push('Save 1.1M Gems for Geoduck (D7) Tribute 2 -> Golden Gem Bomb!');
+      if (m.worldsUnlocked >= 3 && (legTrib[6] || 0) === 2) gemRecs.push('Save 1.1M Gems for Geoduck (D7) Tribute 2 -> Golden Gem Bomb!');
     }
     if (gemRecs.length > 0) {
       add(
@@ -5107,13 +5144,15 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     }
 
     // 10. ARCHAEOLOGY BREAKPOINTS (Aphrodite 400-425 & Talos 560)
-    if (m.aphroditeIdol >= 400 && m.obeliskLevel < 66) {
+    const dinoRank = s.arr('pet_quest_array')[11] || 0;
+    if (m.aphroditeIdol >= 400 && m.obeliskLevel < 66 && dinoRank < 10) {
+      const talosNote = m.talosIdol < 560 ? ` Also push Talos Idol (${m.talosIdol}/560) for Infernal Drones.` : '';
       add(
         'HIGH',
         'Archaeology',
         `Aphrodite Idol Hit Lv.${m.aphroditeIdol} — Ready for Dino Quest Build!`,
         'Frugal Leopard Side Quest triggered: at Aphrodite Lv 400–425, switch Archaeology stats to Max Luck, Max Strength, rest Agility to push Dino Quest (Rank 9–10 before Ascend at Ob66).',
-        `Your current Dino Pet Quest Rank is ${s.arr('pet_quest_array')[11] || 0}/11. Also push Talos Idol (${m.talosIdol}/560) for Infernal Drones.`,
+        `Your current Dino Pet Quest Rank is ${dinoRank}/11.${talosNote}`,
         `Aphrodite ${m.aphroditeIdol}`,
         'Archaeology'
       );
