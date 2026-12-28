@@ -1733,7 +1733,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       vpCh = clamp((suitPct + portalSchmortalPct + themisPct) / 100, 0, 1);
       reconstructed = true;
     }
-    const vpMu = Math.max(1, profile.num('void_portal_multi', 1), voidOwned ? 3 + voidGrade : 1);
+    const allVpMu = Math.max(1, profile.num('all_void_portal_multi', 1));
+    const vpMu = Math.max(1, profile.num('void_portal_multi', 1), voidOwned ? (3 + voidGrade) * allVpMu : 1);
     return { voidOwned, voidSuitLvl, voidGrade, vpCh, vpMu, reconstructed };
   }
 
@@ -1886,13 +1887,12 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const rVpMu = Math.max(1, profile.num('rainbow_void_portal_multi', 1));
     const galVpCh = clamp(profile.num('galactic_void_portal_chance', 0) / 100, 0, 1);
     const galVpMu = Math.max(1, profile.num('galactic_void_portal_multi', 1));
-    const allVpMu = Math.max(1, profile.num('all_void_portal_multi', 1));
 
+    // Note: EXPORTSTATS void_portal_multi already includes all_void_portal_multi
     const expectedPortalVal =
       vpCh *
       vpMu *
       vpBase *
-      allVpMu *
       ((1 - gVpCh) + gVpCh * gVpMu * ((1 - rVpCh) + rVpCh * rVpMu * ((1 - galVpCh) + galVpCh * galVpMu)));
 
     const pickDmg = profile.num('pickaxe_damage', 0);
@@ -2069,8 +2069,14 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const gVpMu = Math.max(1, profile.num('golden_void_portal_multi', 1));
     const rVpCh = clamp(profile.num('rainbow_void_portal_chance', 0) / 100, 0, 1);
     const rVpMu = Math.max(1, profile.num('rainbow_void_portal_multi', 1));
-    const allVpMu = Math.max(1, profile.num('all_void_portal_multi', 1));
-    const expectedPortalVal = vpCh * vpMu * vpBase * allVpMu * ((1 - gVpCh) + gVpCh * gVpMu * ((1 - rVpCh) + rVpCh * rVpMu));
+    const galVpCh = clamp(profile.num('galactic_void_portal_chance', 0) / 100, 0, 1);
+    const galVpMu = Math.max(1, profile.num('galactic_void_portal_multi', 1));
+    // Note: EXPORTSTATS void_portal_multi already includes all_void_portal_multi
+    const expectedPortalVal =
+      vpCh *
+      vpMu *
+      vpBase *
+      ((1 - gVpCh) + gVpCh * gVpMu * ((1 - rVpCh) + rVpCh * rVpMu * ((1 - galVpCh) + galVpCh * galVpMu)));
 
     // Base spawn rate per rock on native floors
     const nativeSpawnPerRock = Math.min(1, (veinSpawnMulti * researched2x) / (vein.rarity * 100));
@@ -6848,7 +6854,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           <div class="stat-box">
             <div class="lbl">Best Floor for ${spr('ore', res.ore?.name, 'iom-icon-sm')} ${esc(res.ore?.name || '')}</div>
             <div class="val num" style="color:var(--gold)">${best ? `Floor ${best.floor}` : '—'}</div>
-            <div class="sub">${best ? `World ${best.world} · ${spr('ore', best.oreA?.name, 'iom-icon-sm')} ${esc(best.oreA?.name || '')} / ${spr('ore', best.oreB?.name, 'iom-icon-sm')} ${esc(best.oreB?.name || '')}` : ''}</div>
+            <div class="sub">${best ? `World ${best.world} · ${spr('ore', best.oreA?.name, 'iom-icon-sm')} ${esc(best.oreA?.name || '')} / ${spr('ore', best.oreB?.name, 'iom-icon-sm')} ${esc(best.oreB?.name || '')}${best.speedMultiMod < 1 ? ` · <span style="color:var(--gold)">⚠️ ${Math.round((best.speedMultiMod - 1) * 100)}% Speed (slows bombs/gems)</span>` : ''}` : ''}</div>
           </div>
           <div class="stat-box">
             <div class="lbl">Should I Use Void Drone?</div>
@@ -6888,6 +6894,13 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                   const next = res.topFloors[i + 1];
                   const gain = next && next.bestPerHr > 0 ? ((r.bestPerHr / next.bestPerHr) - 1) * 100 : null;
                   const medal = ['🥇', '🥈', '🥉', '#4', '#5', '#6'][i];
+                  const nonSpdNotes = r.notes.filter((n) => !/^Game speed/i.test(n));
+                  const modHtml =
+                    r.speedMultiMod < 1
+                      ? `<span class="badge badge-high" title="Game speed debuff also slows Bomb Recharge &amp; Gem/hr">⚠️ ${Math.round((r.speedMultiMod - 1) * 100)}% Speed (slows bombs/gems)</span>${nonSpdNotes.length ? ` <span class="muted">${esc(nonSpdNotes.join('; '))}</span>` : ''}`
+                      : r.notes.length
+                      ? `<span class="muted">${esc(r.notes.join('; '))}</span>`
+                      : '<span class="muted">Clean</span>';
                   return `
                   <tr class="${i === 0 ? 'row-highlight' : ''}">
                     <td><strong>${medal}</strong></td>
@@ -6899,7 +6912,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                     <td class="num" style="color:${fm.transActive ? 'var(--purple)' : 'var(--cyan)'}"><strong>${fmtNum(r.bestBarsPerHr)}</strong></td>
                     <td class="num">${gain !== null ? `+${gain.toFixed(1)}%` : '—'}</td>
                     <td>${r.oneShot ? '<span class="badge badge-done">1-Shot</span>' : '<span class="badge badge-critical">Slow</span>'}</td>
-                    <td class="muted">${r.notes.length ? esc(r.notes.join('; ')) : 'Clean'}</td>
+                    <td>${modHtml}</td>
                   </tr>`;
                 })
                 .join('')}
