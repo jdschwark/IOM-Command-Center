@@ -1738,6 +1738,31 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     return { voidOwned, voidSuitLvl, voidGrade, vpCh, vpMu, reconstructed };
   }
 
+  function getEffectiveBarBombStats(profile, opts = {}) {
+    const hasGoldenBop = (profile.arr('fishing_legendary_tribute_levels_array')[4] || 0) >= 3; // D5 Radioactive Slug T2
+    const hasGoldenTrans = profile.num('statue_3_set2', 0) >= 3; // Plat Statue of Ignition ("Julk")
+    const goldenBop = opts.simGoldenBop !== undefined && opts.simGoldenBop !== null ? Boolean(opts.simGoldenBop) : hasGoldenBop;
+    const goldenTrans = opts.simGoldenTrans !== undefined && opts.simGoldenTrans !== null ? Boolean(opts.simGoldenTrans) : hasGoldenTrans;
+
+    let bopMult = Math.max(1, profile.num('bomb_of_plenty_multi', 1));
+    if (goldenBop && !hasGoldenBop) bopMult *= 2;
+    else if (!goldenBop && hasGoldenBop) bopMult = Math.max(1, bopMult / 2);
+
+    const bopMakeGold = clamp(profile.num('bomb_of_plenty_make_gold_chance', 0) / 100, 0, 1);
+
+    let transMult = Math.max(1, profile.num('bomb_transmuter_multi', 1));
+    let transBopCh = clamp(profile.num('bomb_trans_apply_bop_chance', 0) / 100, 0, 1);
+    if (goldenTrans && !hasGoldenTrans) {
+      transMult *= 2;
+      transBopCh = clamp(transBopCh * 2, 0, 1);
+    } else if (!goldenTrans && hasGoldenTrans) {
+      transMult = Math.max(1, transMult / 2);
+      transBopCh = clamp(transBopCh / 2, 0, 1);
+    }
+
+    return { hasGoldenBop, hasGoldenTrans, goldenBop, goldenTrans, bopMult, bopMakeGold, transMult, transBopCh };
+  }
+
   function calcBestOreFloors(profile, targetOreIdx, opts = {}) {
     const worldsUnlocked = opts.worldsUnlocked || profile.meta.worldsUnlocked;
     const maxFloor = worldsUnlocked === 1 ? 42 : worldsUnlocked === 2 ? 72 : worldsUnlocked === 3 ? 102 : 132;
@@ -1796,10 +1821,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const bombMode = opts.bombMode || (opts.useBop ? 'bop' : 'none'); // 'none' | 'bop' | 'trans' | 'both'
     const bopActive = bombMode === 'bop' || bombMode === 'both';
     const transActive = bombMode === 'trans' || bombMode === 'both';
-    const bopMult = Math.max(1, profile.num('bomb_of_plenty_multi', 1));
-    const bopMakeGold = clamp(profile.num('bomb_of_plenty_make_gold_chance', 0) / 100, 0, 1);
-    const transMult = Math.max(1, profile.num('bomb_transmuter_multi', 1));
-    const transBopCh = clamp(profile.num('bomb_trans_apply_bop_chance', 0) / 100, 0, 1);
+    const barBomb = getEffectiveBarBombStats(profile, opts);
+    const { hasGoldenBop, hasGoldenTrans, goldenBop, goldenTrans, bopMult, bopMakeGold, transMult, transBopCh } = barBomb;
 
     // Strip export-active bonuses, then apply desired toggles
     const gFloorCh = clamp(profile.num('golden_floor_chance', 0) / 100, 0, 1);
@@ -1990,7 +2013,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         steakMult, steakExport, steakTarget,
         eyeMult, eyeExport, eyeTarget,
         ore2xExport, ore2xTarget,
-        bombMode, bopActive, transActive, bopMult, bopMakeGold, transMult, transBopCh,
+        bombMode, bopActive, transActive, hasGoldenBop, hasGoldenTrans, goldenBop, goldenTrans,
+        bopMult, bopMakeGold, transMult, transBopCh,
         effCost, finalCraftMult, recBarBomb,
       },
     };
@@ -3495,10 +3519,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     // 6. BoP vs Transmuter Bar Breakpoint Optimizer
     // Exact unified formula matching tabatkins.com/obelisk/transmuter & Bar Calculator!
-    const bopMult = Math.max(1, profile.num('bomb_of_plenty_multi', 1));
-    const bopMakeGold = clamp(profile.num('bomb_of_plenty_make_gold_chance', 0) / 100, 0, 1);
-    const transMult = Math.max(1, profile.num('bomb_transmuter_multi', 1));
-    const transBopCh = clamp(profile.num('bomb_trans_apply_bop_chance', 0) / 100, 0, 1);
+    const barBomb = getEffectiveBarBombStats(profile, opts);
+    const { bopMult, bopMakeGold, transMult, transBopCh } = barBomb;
     const gOreCh = clamp(profile.num('golden_ore_chance', 0) / 100, 0, 1);
     const gOreMu = Math.max(1, profile.num('golden_ore_multi', 5));
     const barCostMulti = clamp(profile.num('bar_craft_cost_multi', 1), 0.01, 1);
@@ -3627,6 +3649,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       barLowOre,
       barHighOre,
       barOreRows,
+      barBomb,
     };
   }
 
@@ -4976,6 +4999,17 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             flHighBoth.topFloors[0].bestBarsPerHr > flHighTrans.topFloors[0].bestBarsPerHr,
           `tinBop=${flLowBop.topFloors[0].bestBarsPerHr.toFixed(0)} vs tinTrans=${flLowTrans.topFloors[0].bestBarsPerHr.toFixed(0)}; eqTrans=${flHighTrans.topFloors[0].bestBarsPerHr.toFixed(0)} vs eqBop=${flHighBop.topFloors[0].bestBarsPerHr.toFixed(0)}`
         );
+
+        // Golden BoP & Golden Transmuter What-If simulation check
+        const gSimGbopRegTrans = calcGemAndBarRates(p, { simGoldenBop: true, simGoldenTrans: false });
+        assert(
+          'Golden BoP vs Regular Transmuter What-If scales 2x BoP & 0.5x Transmuter accurately',
+          gSimGbopRegTrans.barBomb.bopMult === g.barBomb.bopMult * 2 &&
+            Math.abs(gSimGbopRegTrans.barBomb.transMult - g.barBomb.transMult / 2) < 1e-6 &&
+            Math.abs(gSimGbopRegTrans.barBomb.transBopCh - g.barBomb.transBopCh / 2) < 1e-6 &&
+            gSimGbopRegTrans.barBreakpointEff > g.barBreakpointEff,
+          `bop=${gSimGbopRegTrans.barBomb.bopMult}, trans=${gSimGbopRegTrans.barBomb.transMult}, bp=${gSimGbopRegTrans.barBreakpointEff} vs ${g.barBreakpointEff}`
+        );
       }
     }
 
@@ -5726,6 +5760,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       useEyeOfNewt: false,
       use2xOreBuff: false,
       bombMode: 'none', // 'none' | 'bop' | 'trans' | 'both'
+      simGoldenBop: null, // null = auto from save (D5T2 Radioactive Slug)
+      simGoldenTrans: null, // null = auto from save (Plat Statue of Ignition)
       veinseekerFueled: false,
       useStrawberries: false,
       useIceCream: false,
@@ -5933,6 +5969,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     state.floorOpts.useEyeOfNewt = (itUp[11] || 0) > 0;
     state.floorOpts.use2xOreBuff = (lbUp[0] || 0) > 0;
     state.floorOpts.bombMode = 'none';
+    state.floorOpts.simGoldenBop = null;
+    state.floorOpts.simGoldenTrans = null;
     state.floorOpts.veinseekerFueled = res.profile.bool('is_drone_veinseeker_equipped_and_fueled');
     state.floorOpts.useStrawberries = (itUp[7] || 0) > 0;
     state.floorOpts.useIceCream = (itUp[19] || 0) > 0;
@@ -6806,11 +6844,19 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
               <label>Bomb Mode ${tip('Pick which bomb is auto-firing on the floor. Auto-BoP maximizes raw ores; Auto-Transmuter converts ores directly to bars (+BoP proc chance); BoP + Transmuter (Spooning) fires both together.')}</label>
               <select id="selFloorBombMode">
                 <option value="none" ${fm.bombMode === 'none' ? 'selected' : ''}>None (Pickaxe Only)</option>
-                <option value="bop" ${fm.bombMode === 'bop' ? 'selected' : ''}>Auto-BoP (${fmtNum(fm.bopMult)}x Ore${fm.bopMakeGold > 0 ? `, +${(fm.bopMakeGold * 100).toFixed(1)}% GOre` : ''})${fm.recBarBomb === 'BoP' ? ' ★ Best Single Bar Bomb' : ''}</option>
-                <option value="trans" ${fm.bombMode === 'trans' ? 'selected' : ''}>Auto-Transmuter (${fmtNum(fm.transMult)}x Bars${fm.transBopCh > 0 ? `, ${(fm.transBopCh * 100).toFixed(0)}% BoP` : ''})${fm.recBarBomb === 'Transmuter' ? ' ★ Best Single Bar Bomb' : ''}</option>
-                <option value="both" ${fm.bombMode === 'both' ? 'selected' : ''}>BoP + Transmuter (Spooning)</option>
+                <option value="bop" ${fm.bombMode === 'bop' ? 'selected' : ''}>${fm.goldenBop ? 'Golden BoP' : 'Auto-BoP'} (${fmtNum(fm.bopMult)}x Ore${fm.bopMakeGold > 0 ? `, +${(fm.bopMakeGold * 100).toFixed(1)}% GOre` : ''})${fm.recBarBomb === 'BoP' ? ' ★ Best Single Bar Bomb' : ''}</option>
+                <option value="trans" ${fm.bombMode === 'trans' ? 'selected' : ''}>${fm.goldenTrans ? 'Golden Transmuter' : 'Auto-Transmuter'} (${fmtNum(fm.transMult)}x Bars${fm.transBopCh > 0 ? `, ${(fm.transBopCh * 100).toFixed(0)}% BoP` : ''})${fm.recBarBomb === 'Transmuter' ? ' ★ Best Single Bar Bomb' : ''}</option>
+                <option value="both" ${fm.bombMode === 'both' ? 'selected' : ''}>${fm.goldenBop ? 'Golden BoP' : 'BoP'} + ${fm.goldenTrans ? 'Golden Trans' : 'Trans'} (Spooning)</option>
               </select>
             </div>
+            <label class="manual-check-label${modCls(fm.goldenBop, fm.hasGoldenBop)}" title="D5T2 Radioactive Slug unlock (2x BoP Ore Multi). Save: ${fm.hasGoldenBop ? 'Unlocked' : 'Not yet unlocked'}">
+              <input type="checkbox" id="chkFlGoldenBop" ${fm.goldenBop ? 'checked' : ''} />
+              ✨ Golden BoP (2x)${modDot(fm.goldenBop, fm.hasGoldenBop)}
+            </label>
+            <label class="manual-check-label${modCls(fm.goldenTrans, fm.hasGoldenTrans)}" title="Plat Statue of Ignition unlock (2x Transmuter Multi &amp; BoP proc). Save: ${fm.hasGoldenTrans ? 'Unlocked' : 'Not yet unlocked'}">
+              <input type="checkbox" id="chkFlGoldenTrans" ${fm.goldenTrans ? 'checked' : ''} />
+              ✨ Golden Trans (2x)${modDot(fm.goldenTrans, fm.hasGoldenTrans)}
+            </label>
           </div>
           <div class="manual-fields">
             <label class="manual-check-label${modCls(state.floorOpts.useLasagna, fm.lasagnaExport)}" title="Export: ${fm.lasagnaExport ? 'Active' : 'Off'}">
@@ -7016,7 +7062,21 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         </div>`;
     } else if (mode === 'bars') {
       const derived = state.derived || computeDerived();
-      const g = derived.gemCalc;
+      const baseG = derived.gemCalc;
+      const g = CALC.calcGemAndBarRates(p, {
+        freebieUptime: (state.gemOpts.freebieUptime || 85) / 100,
+        gemsPerGemBomb: state.gemOpts.gemBombChancePct > 0 ? state.gemOpts.gemBombChancePct / 100 : undefined,
+        bombCardMult: state.gemOpts.bombCardMult > 0 ? state.gemOpts.bombCardMult : undefined,
+        buyLb10x: state.gemOpts.buyLb10x,
+        simGoldenBop: state.floorOpts.simGoldenBop,
+        simGoldenTrans: state.floorOpts.simGoldenTrans,
+      });
+      const bb = g.barBomb;
+      const bopLabel = bb.goldenBop ? 'Golden Bomb of Plenty' : 'Bomb of Plenty';
+      const transLabel = bb.goldenTrans ? 'Golden Transmuter Bomb' : 'Transmuter Bomb';
+      const modCls = (cur, exp) => (Boolean(cur) !== Boolean(exp) ? ' is-modified' : '');
+      const modDot = (cur, exp) => (Boolean(cur) !== Boolean(exp) ? '<span class="mod-dot" title="Simulated What-If (differs from save)"></span>' : '');
+      const simChanged = bb.goldenBop !== bb.hasGoldenBop || bb.goldenTrans !== bb.hasGoldenTrans;
       const barFilter = state.gemOpts.barFilter || 'breakpoint';
       let visibleBarRows = g.barOreRows;
       if (barFilter === 'breakpoint') {
@@ -7028,34 +7088,65 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         const wNum = Number(barFilter.slice(1));
         visibleBarRows = g.barOreRows.filter((r) => r.world === wNum);
       }
+      const refHighIdx = 64; // Ransomite (W3 / D7T2 benchmark)
+      const baseRefRow = baseG.barOreRows[refHighIdx];
+      const simRefRow = g.barOreRows[refHighIdx];
+      const baseRefBest = baseRefRow ? Math.max(baseRefRow.bopBars, baseRefRow.transBars) : 0;
+      const simRefBest = simRefRow ? Math.max(simRefRow.bopBars, simRefRow.transBars) : 0;
+      const highOreMult = baseRefBest > 0 ? simRefBest / baseRefBest : 1;
+
+      buffPanelHtml = `
+        <div class="manual-panel compact">
+          <div class="manual-panel-head">
+            <span class="manual-tag">✏️ Manual Inputs — Golden Bomb What-If</span>
+            <span class="manual-hint">Toggle Golden BoP / Golden Transmuter to simulate any combination (e.g. Golden BoP vs Regular Transmuter).</span>
+            ${simChanged ? `<button type="button" class="btn btn-ghost btn-sm" id="btnBarsResetGolden">↺ Match Save</button>` : ''}
+          </div>
+          <div class="manual-fields">
+            <label class="manual-check-label${modCls(bb.goldenBop, bb.hasGoldenBop)}" title="D5T2 Radioactive Slug unlock (2x BoP Ore Multi; also doubles BoP procs from Transmuter). Save: ${bb.hasGoldenBop ? 'Unlocked' : 'Not yet unlocked'}">
+              <input type="checkbox" id="chkBarsGoldenBop" ${bb.goldenBop ? 'checked' : ''} />
+              ${ico('bop')} ✨ Golden Bomb of Plenty (2x BoP Multi · D5T2)${modDot(bb.goldenBop, bb.hasGoldenBop)}
+            </label>
+            <label class="manual-check-label${modCls(bb.goldenTrans, bb.hasGoldenTrans)}" title="Plat Statue of Ignition unlock (2x Transmuter Bar Multi &amp; 2x BoP-apply chance). Save: ${bb.hasGoldenTrans ? 'Unlocked' : 'Not yet unlocked'}">
+              <input type="checkbox" id="chkBarsGoldenTrans" ${bb.goldenTrans ? 'checked' : ''} />
+              ${ico('transmuter')} ✨ Golden Transmuter Bomb (2x Bars &amp; BoP Proc · Plat Ignition)${modDot(bb.goldenTrans, bb.hasGoldenTrans)}
+            </label>
+            ${
+              simChanged && simRefRow
+                ? `<span class="badge ${highOreMult >= 1 ? 'badge-done' : 'badge-high'}">vs Save on ${esc(simRefRow.name)}: ${highOreMult.toFixed(2)}x bars (${highOreMult >= 1 ? `${((1 - 1 / highOreMult) * 100).toFixed(0)}% less farm time` : `${((1 / highOreMult - 1) * 100).toFixed(0)}% slower`})</span>`
+                : ''
+            }
+          </div>
+        </div>`;
+
       const barHeadlineHtml =
         g.barMode === 'always_trans'
           ? `<div class="stat-box" style="margin-bottom:12px;border-color:rgba(192,132,252,0.45);background:rgba(192,132,252,0.08)">
               <div class="lbl">Breakpoint Verdict</div>
-              <div style="font-size:14px;margin-top:4px"><strong style="color:var(--purple)">${ico('transmuter')} Transmuter Bomb</strong> is <strong>always</strong> better for every ore given your current stats (breakpoint: ${g.barBreakpointEff} eff. ores/bar).</div>
-              <div class="sub" style="margin-top:4px">Spooning (auto-firing both BoP + Transmuter together) always beats either bomb alone.</div>
+              <div style="font-size:14px;margin-top:4px"><strong style="color:var(--purple)">${ico('transmuter')} ${transLabel}</strong> is <strong>always</strong> better for every ore given these stats (breakpoint: ${g.barBreakpointEff} eff. ores/bar).</div>
+              <div class="sub" style="margin-top:4px">Spooning (auto-firing both ${bopLabel} + ${transLabel} together) always beats either bomb alone.</div>
             </div>`
           : g.barMode === 'always_bop'
           ? `<div class="stat-box" style="margin-bottom:12px;border-color:rgba(52,211,153,0.45);background:rgba(52,211,153,0.08)">
               <div class="lbl">Breakpoint Verdict</div>
-              <div style="font-size:14px;margin-top:4px"><strong style="color:var(--emerald)">${ico('bop')} Bomb of Plenty</strong> is <strong>always</strong> better for every ore given your current stats (breakpoint: ${fmtNum(g.barBreakpointEff)} eff. ores/bar).</div>
-              <div class="sub" style="margin-top:4px">Spooning (auto-firing both BoP + Transmuter together) always beats either bomb alone.</div>
+              <div style="font-size:14px;margin-top:4px"><strong style="color:var(--emerald)">${ico('bop')} ${bopLabel}</strong> is <strong>always</strong> better for every ore given these stats (breakpoint: ${fmtNum(g.barBreakpointEff)} eff. ores/bar).</div>
+              <div class="sub" style="margin-top:4px">Spooning (auto-firing both ${bopLabel} + ${transLabel} together) always beats either bomb alone.</div>
             </div>`
           : `<div class="stat-box" style="margin-bottom:12px;border-color:rgba(56,189,248,0.4);background:rgba(56,189,248,0.07)">
               <div class="lbl">Exact Ore / Floor Breakpoint (Tab Atkins Formula)</div>
               <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:13.5px">
-                <div>${ico('bop')} Use <strong style="color:var(--emerald)">Bomb of Plenty</strong> for ${spr('bar', g.barLowOre.name, 'iom-icon-sm')} <strong>${esc(g.barLowOre.name)}</strong> (W${g.barLowOre.world}${g.barLowOre.floor ? ` · F${g.barLowOre.floor}` : ''} · ${g.barLowOre.effCost} eff. ores/bar) <strong>or lower</strong>.</div>
-                <div>${ico('transmuter')} Use <strong style="color:var(--purple)">Transmuter Bomb</strong> for ${spr('bar', g.barHighOre.name, 'iom-icon-sm')} <strong>${esc(g.barHighOre.name)}</strong> (W${g.barHighOre.world}${g.barHighOre.floor ? ` · F${g.barHighOre.floor}` : ''} · ${g.barHighOre.effCost} eff. ores/bar) <strong>or higher</strong>.</div>
+                <div>${ico('bop')} Use <strong style="color:var(--emerald)">${bopLabel}</strong> for ${spr('bar', g.barLowOre.name, 'iom-icon-sm')} <strong>${esc(g.barLowOre.name)}</strong> (W${g.barLowOre.world}${g.barLowOre.floor ? ` · F${g.barLowOre.floor}` : ''} · ${g.barLowOre.effCost} eff. ores/bar) <strong>or lower</strong>.</div>
+                <div>${ico('transmuter')} Use <strong style="color:var(--purple)">${transLabel}</strong> for ${spr('bar', g.barHighOre.name, 'iom-icon-sm')} <strong>${esc(g.barHighOre.name)}</strong> (W${g.barHighOre.world}${g.barHighOre.floor ? ` · F${g.barHighOre.floor}` : ''} · ${g.barHighOre.effCost} eff. ores/bar) <strong>or higher</strong>.</div>
               </div>
               <div class="sub" style="margin-top:6px">
                 Breakpoint: <strong>${g.barBreakpointEff.toLocaleString()}</strong> effective ores/bar (~<strong>${Math.round(g.barBreakpoint1x).toLocaleString()}</strong> at 1x cost with your ${g.barCostMulti.toFixed(3)}x Craft Cost Multi).
-                Spooning both BoP + Transmuter always beats either alone.
+                Spooning both ${bopLabel} + ${transLabel} always beats either alone.
               </div>
             </div>`;
       resultHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <div>
-            <h3 class="card-title">${ico('bar')} Bar Calculator: BoP vs Transmuter Breakpoint</h3>
+            <h3 class="card-title">${ico('bar')} Bar Calculator: ${bopLabel} vs ${transLabel}</h3>
             <p class="card-sub">BoP wins on lower-cost ores/floors; Transmuter wins above your breakpoint ore</p>
           </div>
           <span class="badge ${g.barMode === 'always_bop' ? 'badge-done' : g.barMode === 'always_trans' ? 'badge-purple' : 'badge-high'}">
@@ -7072,14 +7163,14 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <div class="sub">Free ${fmtPct(p.num('free_craft_chance'), 0)} · Cost ${g.barCostMulti.toFixed(3)}x</div>
           </div>
           <div class="stat-box">
-            <div class="lbl">Bomb of Plenty</div>
-            <div class="val num" style="color:var(--emerald)">${fmtNum(p.num('bomb_of_plenty_multi'))}x</div>
-            <div class="sub">Make Gold: ${fmtPct(p.num('bomb_of_plenty_make_gold_chance'))} · GOre ${fmtPct(p.num('golden_ore_chance'), 1)}</div>
+            <div class="lbl">${bopLabel}${bb.goldenBop !== bb.hasGoldenBop ? ' (What-If)' : ''}</div>
+            <div class="val num" style="color:var(--emerald)">${fmtNum(bb.bopMult)}x</div>
+            <div class="sub">Make Gold: ${fmtPct(bb.bopMakeGold * 100)} · GOre ${fmtPct(p.num('golden_ore_chance'), 1)}</div>
           </div>
           <div class="stat-box">
-            <div class="lbl">Transmuter Bomb</div>
-            <div class="val num" style="color:var(--purple)">${fmtNum(p.num('bomb_transmuter_multi'))}x</div>
-            <div class="sub">Applies BoP: ${fmtPct(p.num('bomb_trans_apply_bop_chance'), 1)}</div>
+            <div class="lbl">${transLabel}${bb.goldenTrans !== bb.hasGoldenTrans ? ' (What-If)' : ''}</div>
+            <div class="val num" style="color:var(--purple)">${fmtNum(bb.transMult)}x</div>
+            <div class="sub">Applies ${bb.goldenBop ? 'Golden BoP' : 'BoP'}: ${fmtPct(bb.transBopCh * 100, 1)}</div>
           </div>
         </div>
 
@@ -7302,6 +7393,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       state.floorOpts.useEyeOfNewt = (itUp[11] || 0) > 0;
       state.floorOpts.use2xOreBuff = (lbUp[0] || 0) > 0;
       state.floorOpts.bombMode = 'none';
+      state.floorOpts.simGoldenBop = null;
+      state.floorOpts.simGoldenTrans = null;
       renderBestFloorTab();
     });
     if ($('btnOreMaxBuffs')) $('btnOreMaxBuffs').addEventListener('click', () => {
@@ -7340,6 +7433,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('chkFlChain')) $('chkFlChain').addEventListener('change', (e) => { state.floorOpts.chainFueled = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlPrism')) $('chkFlPrism').addEventListener('change', (e) => { state.floorOpts.prismFueled = e.target.checked; renderBestFloorTab(); });
     if ($('selFloorBombMode')) $('selFloorBombMode').addEventListener('change', (e) => { state.floorOpts.bombMode = e.target.value; renderBestFloorTab(); });
+    if ($('chkFlGoldenBop')) $('chkFlGoldenBop').addEventListener('change', (e) => { state.floorOpts.simGoldenBop = e.target.checked; renderBestFloorTab(); });
+    if ($('chkFlGoldenTrans')) $('chkFlGoldenTrans').addEventListener('change', (e) => { state.floorOpts.simGoldenTrans = e.target.checked; renderBestFloorTab(); });
+    if ($('chkBarsGoldenBop')) $('chkBarsGoldenBop').addEventListener('change', (e) => { state.floorOpts.simGoldenBop = e.target.checked; renderBestFloorTab(); });
+    if ($('chkBarsGoldenTrans')) $('chkBarsGoldenTrans').addEventListener('change', (e) => { state.floorOpts.simGoldenTrans = e.target.checked; renderBestFloorTab(); });
+    if ($('btnBarsResetGolden')) $('btnBarsResetGolden').addEventListener('click', () => { state.floorOpts.simGoldenBop = null; state.floorOpts.simGoldenTrans = null; renderBestFloorTab(); });
     if ($('chkFlLasagna')) $('chkFlLasagna').addEventListener('change', (e) => { state.floorOpts.useLasagna = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlLollipop')) $('chkFlLollipop').addEventListener('change', (e) => { state.floorOpts.useLollipop = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlPizza')) $('chkFlPizza').addEventListener('change', (e) => { state.floorOpts.usePizza = e.target.checked; renderBestFloorTab(); });
