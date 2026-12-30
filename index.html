@@ -1308,6 +1308,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
   function fmtDuration(hours) {
     if (!Number.isFinite(hours) || hours <= 0) return '—';
+    if (hours < 1 / 3600) return '< 1s';
     if (hours < 1 / 60) return `${Math.round(hours * 3600)}s`;
     if (hours < 1) return `${Math.round(hours * 60)}m`;
     if (hours < 48) {
