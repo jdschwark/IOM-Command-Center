@@ -4233,10 +4233,15 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const chainOwned = (ownedDrones[1] || 0) >= 1;
     const prismOwned = (ownedDrones[9] || 0) >= 1;
     const defCardMult = profile.meta.obeliskLevel >= 35 ? 4 : profile.meta.obeliskLevel >= 20 ? 2 : 1;
-    const oreCardMult = Math.max(1, Number(derived.oreCardMult || defCardMult));
-    const barCardMult = Math.max(1, Number(derived.barCardMult || defCardMult));
-    const veinCardMult = Math.max(1, Number(derived.veinCardMult || defCardMult));
+    const fo = derived.floorOpts || null;
+    const oreCardMult = Math.max(1, Number((fo && fo.oreCardMult) || derived.oreCardMult || defCardMult));
+    const barCardMult = Math.max(1, Number((fo && fo.barCardMult) || derived.barCardMult || defCardMult));
+    const veinCardMult = Math.max(1, Number((fo && fo.veinCardMult) || derived.veinCardMult || defCardMult));
     const vmUnlocked = (profile.arr('skill_tree_nodes_array')[33] || 0) >= 1;
+    const barGemRates =
+      fo && (fo.simGoldenBop !== null || fo.simGoldenTrans !== null)
+        ? calcGemAndBarRates(profile, { simGoldenBop: fo.simGoldenBop, simGoldenTrans: fo.simGoldenTrans })
+        : gemRates;
 
     // Discord Consensus Tribute Priority Order (#ob62-63 Pikmin & DerSucher pins)
     const TRIBUTE_PRIORITY_ORDER = [
@@ -4278,25 +4283,29 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           const oreName = label.replace(/\s+bars$/i, '').trim().toLowerCase();
           const oreObj = ores.find((o) => o.name.toLowerCase() === oreName);
           if (oreObj) {
-            const barRow = gemRates.barOreRows.find((r) => r.index === oreObj.index);
+            const barRow = barGemRates.barOreRows.find((r) => r.index === oreObj.index);
             const bestSingleBomb = barRow?.winner === 'Transmuter' ? 'trans' : 'bop';
+            const effBombMode = fo && fo.bombMode && fo.bombMode !== 'none' ? fo.bombMode : bestSingleBomb;
             const oreRes = calcBestOreFloors(profile, oreObj.index, {
-              mode: 'Online',
-              chainFueled: chainOwned,
-              prismFueled: prismOwned,
-              useLasagna: true,
-              useLollipop: true,
-              usePizza: true,
-              useSteak: true,
-              useEyeOfNewt: true,
-              use2xOreBuff: true,
-              bombMode: bestSingleBomb,
+              mode: fo ? fo.mode || 'Online' : 'Online',
+              chainFueled: fo ? Boolean(fo.chainFueled) : chainOwned,
+              prismFueled: fo ? Boolean(fo.prismFueled) : prismOwned,
+              useLasagna: fo ? Boolean(fo.useLasagna) : true,
+              useLollipop: fo ? Boolean(fo.useLollipop) : true,
+              usePizza: fo ? Boolean(fo.usePizza) : true,
+              useSteak: fo ? Boolean(fo.useSteak) : true,
+              useEyeOfNewt: fo ? Boolean(fo.useEyeOfNewt) : true,
+              use2xOreBuff: fo ? Boolean(fo.use2xOreBuff) : true,
+              bombMode: effBombMode,
+              simGoldenBop: fo ? fo.simGoldenBop : null,
+              simGoldenTrans: fo ? fo.simGoldenTrans : null,
               oreCardMult,
               barCardMult,
             });
             const bestOre = oreRes.topFloors[0];
             rateHr = bestOre ? bestOre.bestBarsPerHr : 0;
-            note = `F${bestOre?.floor || '?'} · ${bestSingleBomb === 'trans' ? 'Trans' : 'BoP'} · ${oreCardMult}x/${barCardMult}x Cards`;
+            const bombTag = effBombMode === 'both' ? 'BoP+Trans' : effBombMode === 'trans' ? 'Trans' : 'BoP';
+            note = `F${bestOre?.floor || '?'} · ${bombTag} · ${oreCardMult}x/${barCardMult}x Cards`;
           }
         } else if (lower.endsWith('veins')) {
           kind = 'veins';
@@ -4304,18 +4313,20 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           const targetV = normV(label);
           const vObj = veins.find((v) => normV(v.name) === targetV);
           if (vObj) {
+            const effVs = fo ? Boolean(fo.veinseekerFueled) && vsOwned : vsOwned;
+            const effVm = fo ? Boolean(fo.useVeinmorpher) && vmUnlocked : vmUnlocked;
             const vRes = calcBestVeinFloors(profile, vObj.index, {
-              mode: 'Online',
-              veinseekerFueled: vsOwned,
-              useStrawberries: true,
-              useIceCream: true,
-              use3xVeinBuff: true,
-              useVeinmorpher: vmUnlocked,
+              mode: fo ? fo.mode || 'Online' : 'Online',
+              veinseekerFueled: effVs,
+              useStrawberries: fo ? Boolean(fo.useStrawberries) : true,
+              useIceCream: fo ? Boolean(fo.useIceCream) : true,
+              use3xVeinBuff: fo ? Boolean(fo.use3xVeinBuff) : true,
+              useVeinmorpher: effVm,
               veinCardMult,
             });
             const bestV = vRes?.topFloors?.[0];
             rateHr = bestV ? bestV.bestPerHr : 0;
-            note = `F${bestV?.floor || '?'} · VS${vsOwned ? '✓' : '✗'}${vmUnlocked ? ' · VM' : ''} · ${veinCardMult}x Card`;
+            note = `F${bestV?.floor || '?'} · VS${effVs ? '✓' : '✗'}${effVm ? ' · VM' : ''} · ${veinCardMult}x Card`;
           }
         } else {
           // Check Star first, then Fish
@@ -5086,6 +5097,19 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             Math.abs(gSimGbopRegTrans.barBomb.transBopCh - g.barBomb.transBopCh / 2) < 1e-6 &&
             gSimGbopRegTrans.barBreakpointEff > g.barBreakpointEff,
           `bop=${gSimGbopRegTrans.barBomb.bopMult}, trans=${gSimGbopRegTrans.barBomb.transMult}, bp=${gSimGbopRegTrans.barBreakpointEff} vs ${g.barBreakpointEff}`
+        );
+
+        // Tribute Bottlenecks synced floorOpts check
+        const tribsWithSteak = calcTributeBottlenecks(p, { gemCalc: g, starCalc: st, floorOpts: { mode: 'Online', chainFueled: true, useLasagna: true, useLollipop: true, usePizza: true, useSteak: true, useEyeOfNewt: true, use2xOreBuff: true, bombMode: 'trans', oreCardMult: 4, barCardMult: 4, veinCardMult: 4, veinseekerFueled: true, useStrawberries: true, useIceCream: true, use3xVeinBuff: true, useVeinmorpher: true } });
+        const tribsNoSteak = calcTributeBottlenecks(p, { gemCalc: g, starCalc: st, floorOpts: { mode: 'Online', chainFueled: true, useLasagna: true, useLollipop: true, usePizza: true, useSteak: false, useEyeOfNewt: true, use2xOreBuff: true, bombMode: 'trans', oreCardMult: 4, barCardMult: 4, veinCardMult: 4, veinseekerFueled: true, useStrawberries: true, useIceCream: true, use3xVeinBuff: true, useVeinmorpher: false } });
+        const barWith = tribsWithSteak.find((t) => t.tributeLabel === 'D7T1')?.reqs.find((r) => r.kind === 'bars')?.rateHr || 0;
+        const barWithout = tribsNoSteak.find((t) => t.tributeLabel === 'D7T1')?.reqs.find((r) => r.kind === 'bars')?.rateHr || 0;
+        const veinWith = tribsWithSteak.find((t) => t.tributeLabel === 'D7T1')?.reqs.find((r) => r.kind === 'veins')?.rateHr || 0;
+        const veinWithout = tribsNoSteak.find((t) => t.tributeLabel === 'D7T1')?.reqs.find((r) => r.kind === 'veins')?.rateHr || 0;
+        assert(
+          'Tribute Bottlenecks syncs live floorOpts (Steak & Veinmorpher toggles)',
+          barWith > barWithout * 2.5 && veinWith > veinWithout * 5,
+          `barRatio=${(barWith / Math.max(1, barWithout)).toFixed(2)}, veinRatio=${(veinWith / Math.max(1, veinWithout)).toFixed(2)}`
         );
       }
     }
@@ -7969,9 +7993,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       const tribPlan = CALC.calcTributeBottlenecks(effProfile, {
         ...derived,
         fishCalc: f,
-        oreCardMult: state.floorOpts.oreCardMult,
-        barCardMult: state.floorOpts.barCardMult,
-        veinCardMult: state.floorOpts.veinCardMult,
+        floorOpts: state.floorOpts,
       })
         .sort((a, b) => a.priorityRank - b.priorityRank)
         .slice(0, 5);
@@ -8119,6 +8141,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const controlsItems = [];
     let controlsTag = '✏️ Manual Inputs & Setup Options';
     let controlsHint = 'Adjust your active fishing setup & assumptions for this view.';
+    let docksExtraRowsHtml = '';
+    let docksHeadActionsHtml = '';
     if (subView === 'roi') {
       controlsTag = '✏️ Manual Inputs — Target Dock & ROI Setup';
       controlsHint = state.fishOpts.roiMode === 'gems'
@@ -8153,8 +8177,28 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         </div>`);
       }
     } else if (subView === 'docks') {
+      const owned = p.arr('drones_suit_owned_array');
+      const skills = p.arr('skill_tree_nodes_array');
+      const chainOwned = (owned[1] || 0) >= 1;
+      const prismOwned = (owned[9] || 0) >= 1;
+      const vsOwned = (owned[6] || 0) >= 1;
+      const vmUnlocked = (skills[33] || 0) >= 1;
+      const hasGoldenBop = (p.arr('fishing_legendary_tribute_levels_array')[4] || 0) >= 3;
+      const hasGoldenTrans = p.num('statue_3_set2', 0) >= 3;
+      const effGoldenBop = state.floorOpts.simGoldenBop !== null ? Boolean(state.floorOpts.simGoldenBop) : hasGoldenBop;
+      const effGoldenTrans = state.floorOpts.simGoldenTrans !== null ? Boolean(state.floorOpts.simGoldenTrans) : hasGoldenTrans;
+      const itUp = p.arr('item_uptime_array');
+      const lbUp = p.arr('lootbug_and_elixir_uptime_array');
+      const modCls = (cur, exp) => (Boolean(cur) !== Boolean(exp) ? ' is-modified' : '');
+      const modDot = (cur, exp) => (Boolean(cur) !== Boolean(exp) ? '<span class="mod-dot" title="Modified from export state"></span>' : '');
+
       controlsTag = '✏️ Manual Inputs — Docks, Legendaries & Tribute ETAs';
-      controlsHint = 'Toggle Angler/3x Tick for Legendary odds, and set your Ore/Bar Card multipliers for accurate Tribute Bar ETAs.';
+      controlsHint = 'All Bar, Vein, Mode, Bomb & Card settings below stay synced 1:1 with the Best Floor tab.';
+      docksHeadActionsHtml = `
+        <div class="manual-presets">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnTribResetExport" title="Match all Bar &amp; Vein buff checkboxes to your EXPORTSTATS JSON state">↺ Reset to Export</button>
+          <button type="button" class="btn btn-sm badge-manual-action" id="btnTribMaxBuffs" title="Enable all owned Bar &amp; Vein drones, items, and Veinmorpher">⚡ Max Bar &amp; Vein Buffs</button>
+        </div>`;
       controlsItems.push(`
         <label class="manual-check-label">
           <input type="checkbox" id="chkAngler" ${state.fishOpts.assumeAnglerFueled ? 'checked' : ''} /> ${ico('angler')} Angler Fueled
@@ -8163,17 +8207,89 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           <input type="checkbox" id="chk3xTick" ${state.fishOpts.use3xTickBuff ? 'checked' : ''} /> ⚡ 3x Tick Buff
         </label>
         <div class="field">
-          <label>Ore Card Multi ${tip('Ore Card multiplier used for Tribute Bar ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
-          <input type="number" id="inpTribOreCard" value="${state.floorOpts.oreCardMult}" min="1" max="100" step="0.5" style="width:90px" />
+          <label>Farming Mode</label>
+          <select id="selTribFloorMode">
+            <option value="Online" ${state.floorOpts.mode === 'Online' ? 'selected' : ''}>Online (1.00x)</option>
+            <option value="Offline" ${state.floorOpts.mode === 'Offline' ? 'selected' : ''}>Offline (0.85x)</option>
+            <option value="Spooning" ${state.floorOpts.mode === 'Spooning' ? 'selected' : ''}>Spooning (1.25x)</option>
+          </select>
         </div>
         <div class="field">
-          <label>Bar Card Multi ${tip('Bar Card multiplier used for Tribute Bar ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
-          <input type="number" id="inpTribBarCard" value="${state.floorOpts.barCardMult}" min="1" max="100" step="0.5" style="width:90px" />
+          <label>Bar Bomb Mode ${tip('Synced with Best Ore Floor. Auto Best Single uses Transmuter or BoP per ore; BoP + Trans simulates Spooning both together.')}</label>
+          <select id="selTribBombMode">
+            <option value="none" ${state.floorOpts.bombMode === 'none' ? 'selected' : ''}>Auto Best Single</option>
+            <option value="bop" ${state.floorOpts.bombMode === 'bop' ? 'selected' : ''}>${effGoldenBop ? 'Golden BoP' : 'Auto-BoP'}</option>
+            <option value="trans" ${state.floorOpts.bombMode === 'trans' ? 'selected' : ''}>${effGoldenTrans ? 'Golden Transmuter' : 'Auto-Transmuter'}</option>
+            <option value="both" ${state.floorOpts.bombMode === 'both' ? 'selected' : ''}>BoP + Trans (Spooning)</option>
+          </select>
         </div>
         <div class="field">
-          <label>Vein Card Multi ${tip('Vein Card multiplier used for Tribute Vein ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Vein Floor.')}</label>
-          <input type="number" id="inpTribVeinCard" value="${state.floorOpts.veinCardMult}" min="1" max="100" step="0.5" style="width:90px" />
+          <label>Ore Card ${tip('Ore Card multiplier (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
+          <input type="number" id="inpTribOreCard" value="${state.floorOpts.oreCardMult}" min="1" max="100" step="0.5" style="width:82px" />
+        </div>
+        <div class="field">
+          <label>Bar Card ${tip('Bar Card multiplier (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
+          <input type="number" id="inpTribBarCard" value="${state.floorOpts.barCardMult}" min="1" max="100" step="0.5" style="width:82px" />
+        </div>
+        <div class="field">
+          <label>Vein Card ${tip('Vein Card multiplier (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Vein Floor.')}</label>
+          <input type="number" id="inpTribVeinCard" value="${state.floorOpts.veinCardMult}" min="1" max="100" step="0.5" style="width:82px" />
         </div>`);
+
+      docksExtraRowsHtml = `
+        <div class="manual-fields" style="margin-top:8px">
+          <label class="manual-check-label${modCls(state.floorOpts.chainFueled, p.bool('is_drone_chain_equipped_and_fueled'))}">
+            <input type="checkbox" id="chkTribChain" ${state.floorOpts.chainFueled ? 'checked' : ''} ${!chainOwned ? 'disabled' : ''} /> ${ico('chain')} Chain${modDot(state.floorOpts.chainFueled, p.bool('is_drone_chain_equipped_and_fueled'))}
+          </label>
+          ${
+            prismOwned
+              ? `<label class="manual-check-label${modCls(state.floorOpts.prismFueled, p.bool('is_drone_prism_equipped_and_fueled'))}">
+                  <input type="checkbox" id="chkTribPrism" ${state.floorOpts.prismFueled ? 'checked' : ''} /> ${ico('prism')} Prism${modDot(state.floorOpts.prismFueled, p.bool('is_drone_prism_equipped_and_fueled'))}
+                </label>`
+              : ''
+          }
+          <label class="manual-check-label${modCls(state.floorOpts.useLasagna, (itUp[18] || 0) > 0)}">
+            <input type="checkbox" id="chkTribLasagna" ${state.floorOpts.useLasagna ? 'checked' : ''} /> ${ico('lasagna')} Lasagna${modDot(state.floorOpts.useLasagna, (itUp[18] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.useLollipop, (itUp[16] || 0) > 0)}">
+            <input type="checkbox" id="chkTribLollipop" ${state.floorOpts.useLollipop ? 'checked' : ''} /> ${ico('lollipop')} Lollipop${modDot(state.floorOpts.useLollipop, (itUp[16] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.usePizza, (itUp[20] || 0) > 0)}">
+            <input type="checkbox" id="chkTribPizza" ${state.floorOpts.usePizza ? 'checked' : ''} /> ${ico('pizza')} Pizza${modDot(state.floorOpts.usePizza, (itUp[20] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.useSteak, (itUp[25] || 0) > 0)}">
+            <input type="checkbox" id="chkTribSteak" ${state.floorOpts.useSteak ? 'checked' : ''} /> ${ico('steak')} Steak${modDot(state.floorOpts.useSteak, (itUp[25] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.useEyeOfNewt, (itUp[11] || 0) > 0)}">
+            <input type="checkbox" id="chkTribEye" ${state.floorOpts.useEyeOfNewt ? 'checked' : ''} /> ${ico('eye')} Eye of Newt${modDot(state.floorOpts.useEyeOfNewt, (itUp[11] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.use2xOreBuff, (lbUp[0] || 0) > 0)}">
+            <input type="checkbox" id="chkTrib2xOre" ${state.floorOpts.use2xOreBuff ? 'checked' : ''} /> ${ico('buff_ore')} 2x Ore${modDot(state.floorOpts.use2xOreBuff, (lbUp[0] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(effGoldenBop, hasGoldenBop)}" title="D5T2 Radioactive Slug (2x BoP Multi). Save: ${hasGoldenBop ? 'Unlocked' : 'Not yet unlocked'}">
+            <input type="checkbox" id="chkTribGoldenBop" ${effGoldenBop ? 'checked' : ''} /> ✨ Golden BoP${modDot(effGoldenBop, hasGoldenBop)}
+          </label>
+          <label class="manual-check-label${modCls(effGoldenTrans, hasGoldenTrans)}" title="Plat Statue of Ignition (2x Transmuter). Save: ${hasGoldenTrans ? 'Unlocked' : 'Not yet unlocked'}">
+            <input type="checkbox" id="chkTribGoldenTrans" ${effGoldenTrans ? 'checked' : ''} /> ✨ Golden Trans${modDot(effGoldenTrans, hasGoldenTrans)}
+          </label>
+        </div>
+        <div class="manual-fields" style="margin-top:8px">
+          <label class="manual-check-label${modCls(state.floorOpts.veinseekerFueled, p.bool('is_drone_veinseeker_equipped_and_fueled'))}">
+            <input type="checkbox" id="chkTribVs" ${state.floorOpts.veinseekerFueled ? 'checked' : ''} ${!vsOwned ? 'disabled' : ''} /> ${ico('veinseeker')} Veinseeker${modDot(state.floorOpts.veinseekerFueled, p.bool('is_drone_veinseeker_equipped_and_fueled'))}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.useStrawberries, (itUp[7] || 0) > 0)}">
+            <input type="checkbox" id="chkTribStraw" ${state.floorOpts.useStrawberries ? 'checked' : ''} /> ${ico('strawberry')} Strawberries${modDot(state.floorOpts.useStrawberries, (itUp[7] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.useIceCream, (itUp[19] || 0) > 0)}">
+            <input type="checkbox" id="chkTribIc" ${state.floorOpts.useIceCream ? 'checked' : ''} /> ${ico('icecream')} Ice Cream${modDot(state.floorOpts.useIceCream, (itUp[19] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.use3xVeinBuff, (lbUp[1] || 0) > 0)}">
+            <input type="checkbox" id="chkTrib3xVein" ${state.floorOpts.use3xVeinBuff ? 'checked' : ''} /> ${ico('buff_vein')} 3x Vein${modDot(state.floorOpts.use3xVeinBuff, (lbUp[1] || 0) > 0)}
+          </label>
+          <label class="manual-check-label${modCls(state.floorOpts.useVeinmorpher, false)}">
+            <input type="checkbox" id="chkTribVm" ${state.floorOpts.useVeinmorpher ? 'checked' : ''} ${!vmUnlocked ? 'disabled' : ''} /> ${ico('buff_bomb')} Veinmorpher${modDot(state.floorOpts.useVeinmorpher, false)}
+          </label>
+        </div>`;
     } else if (subView === 'fish') {
       controlsTag = '✏️ Manual Inputs — All 44 Fish Catch Rate Setup';
       controlsHint = 'Toggle 3x Tick Buff and enter your Fish Polychrome card multiplier to update Est. Fish / hr.';
@@ -8200,9 +8316,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <div class="manual-panel-head">
               <span class="manual-tag">${controlsTag}</span>
               <span class="manual-hint">${controlsHint}</span>
-              ${subView === 'roi' ? overrideActionsHtml : ''}
+              ${subView === 'roi' ? overrideActionsHtml : docksHeadActionsHtml}
             </div>
             <div class="manual-fields">${controlsItems.join('')}</div>
+            ${docksExtraRowsHtml}
           </div>`
         : '';
 
@@ -8326,6 +8443,62 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('inpTribOreCard')) $('inpTribOreCard').addEventListener('change', (e) => { state.floorOpts.oreCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderFishingTab(); });
     if ($('inpTribBarCard')) $('inpTribBarCard').addEventListener('change', (e) => { state.floorOpts.barCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderFishingTab(); });
     if ($('inpTribVeinCard')) $('inpTribVeinCard').addEventListener('change', (e) => { state.floorOpts.veinCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderHeaderAndKpis(); renderFishingTab(); });
+    if ($('selTribFloorMode')) $('selTribFloorMode').addEventListener('change', (e) => { state.floorOpts.mode = e.target.value; persistPrefs(); renderFishingTab(); });
+    if ($('selTribBombMode')) $('selTribBombMode').addEventListener('change', (e) => { state.floorOpts.bombMode = e.target.value; renderFishingTab(); });
+    if ($('chkTribChain')) $('chkTribChain').addEventListener('change', (e) => { state.floorOpts.chainFueled = e.target.checked; renderFishingTab(); });
+    if ($('chkTribPrism')) $('chkTribPrism').addEventListener('change', (e) => { state.floorOpts.prismFueled = e.target.checked; renderFishingTab(); });
+    if ($('chkTribLasagna')) $('chkTribLasagna').addEventListener('change', (e) => { state.floorOpts.useLasagna = e.target.checked; renderFishingTab(); });
+    if ($('chkTribLollipop')) $('chkTribLollipop').addEventListener('change', (e) => { state.floorOpts.useLollipop = e.target.checked; renderFishingTab(); });
+    if ($('chkTribPizza')) $('chkTribPizza').addEventListener('change', (e) => { state.floorOpts.usePizza = e.target.checked; renderFishingTab(); });
+    if ($('chkTribSteak')) $('chkTribSteak').addEventListener('change', (e) => { state.floorOpts.useSteak = e.target.checked; renderFishingTab(); });
+    if ($('chkTribEye')) $('chkTribEye').addEventListener('change', (e) => { state.floorOpts.useEyeOfNewt = e.target.checked; renderFishingTab(); });
+    if ($('chkTrib2xOre')) $('chkTrib2xOre').addEventListener('change', (e) => { state.floorOpts.use2xOreBuff = e.target.checked; renderFishingTab(); });
+    if ($('chkTribGoldenBop')) $('chkTribGoldenBop').addEventListener('change', (e) => { state.floorOpts.simGoldenBop = e.target.checked; renderFishingTab(); });
+    if ($('chkTribGoldenTrans')) $('chkTribGoldenTrans').addEventListener('change', (e) => { state.floorOpts.simGoldenTrans = e.target.checked; renderFishingTab(); });
+    if ($('chkTribVs')) $('chkTribVs').addEventListener('change', (e) => { state.floorOpts.veinseekerFueled = e.target.checked; renderFishingTab(); });
+    if ($('chkTribStraw')) $('chkTribStraw').addEventListener('change', (e) => { state.floorOpts.useStrawberries = e.target.checked; renderFishingTab(); });
+    if ($('chkTribIc')) $('chkTribIc').addEventListener('change', (e) => { state.floorOpts.useIceCream = e.target.checked; renderFishingTab(); });
+    if ($('chkTrib3xVein')) $('chkTrib3xVein').addEventListener('change', (e) => { state.floorOpts.use3xVeinBuff = e.target.checked; renderFishingTab(); });
+    if ($('chkTribVm')) $('chkTribVm').addEventListener('change', (e) => { state.floorOpts.useVeinmorpher = e.target.checked; renderFishingTab(); });
+    if ($('btnTribResetExport')) $('btnTribResetExport').addEventListener('click', () => {
+      const itUp = p.arr('item_uptime_array');
+      const lbUp = p.arr('lootbug_and_elixir_uptime_array');
+      state.floorOpts.chainFueled = p.bool('is_drone_chain_equipped_and_fueled');
+      state.floorOpts.prismFueled = p.bool('is_drone_prism_equipped_and_fueled');
+      state.floorOpts.useLasagna = (itUp[18] || 0) > 0;
+      state.floorOpts.useLollipop = (itUp[16] || 0) > 0;
+      state.floorOpts.usePizza = (itUp[20] || 0) > 0;
+      state.floorOpts.useSteak = (itUp[25] || 0) > 0;
+      state.floorOpts.useEyeOfNewt = (itUp[11] || 0) > 0;
+      state.floorOpts.use2xOreBuff = (lbUp[0] || 0) > 0;
+      state.floorOpts.bombMode = 'none';
+      state.floorOpts.simGoldenBop = null;
+      state.floorOpts.simGoldenTrans = null;
+      state.floorOpts.veinseekerFueled = p.bool('is_drone_veinseeker_equipped_and_fueled');
+      state.floorOpts.useStrawberries = (itUp[7] || 0) > 0;
+      state.floorOpts.useIceCream = (itUp[19] || 0) > 0;
+      state.floorOpts.use3xVeinBuff = (lbUp[1] || 0) > 0;
+      state.floorOpts.useVeinmorpher = false;
+      renderFishingTab();
+    });
+    if ($('btnTribMaxBuffs')) $('btnTribMaxBuffs').addEventListener('click', () => {
+      const owned = p.arr('drones_suit_owned_array');
+      state.floorOpts.chainFueled = (owned[1] || 0) >= 1;
+      state.floorOpts.prismFueled = (owned[9] || 0) >= 1;
+      state.floorOpts.useLasagna = true;
+      state.floorOpts.useLollipop = true;
+      state.floorOpts.usePizza = true;
+      state.floorOpts.useSteak = true;
+      state.floorOpts.useEyeOfNewt = true;
+      state.floorOpts.use2xOreBuff = true;
+      if (state.floorOpts.mode === 'Spooning') state.floorOpts.bombMode = 'both';
+      state.floorOpts.veinseekerFueled = (owned[6] || 0) >= 1;
+      state.floorOpts.useStrawberries = true;
+      state.floorOpts.useIceCream = true;
+      state.floorOpts.use3xVeinBuff = true;
+      state.floorOpts.useVeinmorpher = (p.arr('skill_tree_nodes_array')[33] || 0) >= 1;
+      renderFishingTab();
+    });
     if ($('inpFishPoly')) $('inpFishPoly').addEventListener('change', (e) => { state.fishOpts.polyCardMulti = Number(e.target.value) || 4; persistPrefs(); renderFishingTab(); });
     if ($('inpSushiPoly')) $('inpSushiPoly').addEventListener('change', (e) => { state.fishOpts.polyCardMulti = Number(e.target.value) || 4; persistPrefs(); renderFishingTab(); });
     if ($('inpSushiT1N')) $('inpSushiT1N').addEventListener('change', (e) => { state.fishOpts.t1Notices = Math.max(0, Number(e.target.value) || 0); persistPrefs(); renderFishingTab(); });
