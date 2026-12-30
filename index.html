@@ -1483,6 +1483,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
   const MANUAL_KEY = 'iom_ultimate_manual_checks_v1';
   const PREFS_KEY = 'iom_ultimate_manual_prefs_v1';
   const SNAP_KEY = 'iom_ultimate_prev_snap_v1';
+  const LAST_SAVE_KEY = 'iom_ultimate_last_save_v1';
 
   const SUFFIX_MAP = Object.fromEntries(SUFFIXES.map((x) => [x.s, x.v]));
   function parseShortNum(str) {
@@ -1537,6 +1538,23 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     } catch {}
   }
 
+  function loadLastSave() {
+    try {
+      const raw = localStorage.getItem(LAST_SAVE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveLastSave(rawObj) {
+    try {
+      if (rawObj && typeof rawObj === 'object') {
+        localStorage.setItem(LAST_SAVE_KEY, JSON.stringify(rawObj));
+      }
+    } catch {}
+  }
+
   function exportSettingsBundle() {
     return JSON.stringify(
       {
@@ -1578,6 +1596,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     saveManualPrefs,
     loadPrevSnapshot,
     savePrevSnapshot,
+    loadLastSave,
+    saveLastSave,
     exportSettingsBundle,
     importSettingsBundle,
   };
@@ -5998,8 +6018,31 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     }
   }
 
+  function refreshLastSaveUI() {
+    const last = PARSER.loadLastSave();
+    if (!last) return;
+    const parsed = PARSER.detectAndParse(last);
+    if (!parsed.ok) return;
+    const m = parsed.profile.meta;
+    const when = parsed.profile.exportedAt ? relativeTime(parsed.profile.exportedAt) : '';
+    const btn = $('btnLoadLatest');
+    if (btn) {
+      btn.innerHTML = `<span>⚡</span> Load Latest Save (Ob${m.obeliskLevel} · BH${m.blackHoleLevel}${when ? ` · ${esc(when)}` : ''})`;
+    }
+    const sel = $('sampleSelect');
+    if (sel) {
+      let opt = sel.querySelector('option[value="__last_imported__"]');
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = '__last_imported__';
+        sel.insertBefore(opt, sel.children[1] || null);
+      }
+      opt.textContent = `Last Imported Save (Ob${m.obeliskLevel} · BH${m.blackHoleLevel}${when ? ` · ${when}` : ''})`;
+    }
+  }
+
   // Load any raw JSON string or object
-  function handleImportRaw(rawInput, sourceLabel, errorTargetId = 'heroError') {
+  function handleImportRaw(rawInput, sourceLabel, errorTargetId = 'heroError', isSample = false) {
     showError(errorTargetId, '');
     const res = PARSER.detectAndParse(rawInput);
     if (!res.ok) {
@@ -6009,6 +6052,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     // Standard EXPORTSTATS profile
     state.profile = res.profile;
+    if (!isSample) {
+      PARSER.saveLastSave(res.profile.raw);
+      refreshLastSaveUI();
+    }
 
     // Smart defaults based on player's world & equipped drones
     const w = res.profile.meta.worldsUnlocked;
@@ -9669,17 +9716,26 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     $('sampleSelect').addEventListener('change', (e) => {
       const key = e.target.value;
-      if (key && DATA.sampleSaves[key]) {
-        handleImportRaw(DATA.sampleSaves[key].data, DATA.sampleSaves[key].label);
+      if (key === '__last_imported__') {
+        const last = PARSER.loadLastSave();
+        if (last) handleImportRaw(last, 'Last Imported Save', 'heroError', true);
+      } else if (key && DATA.sampleSaves[key]) {
+        handleImportRaw(DATA.sampleSaves[key].data, DATA.sampleSaves[key].label, 'heroError', true);
       }
       e.target.value = '';
     });
 
     // Hero buttons
     $('btnLoadLatest').addEventListener('click', () => {
+      const last = PARSER.loadLastSave();
+      if (last) {
+        handleImportRaw(last, 'Last Imported Save', 'heroError', true);
+        return;
+      }
       const s = DATA.sampleSaves.endgame_w4;
-      handleImportRaw(s.data, s.label, 'heroError');
+      handleImportRaw(s.data, s.label, 'heroError', true);
     });
+    refreshLastSaveUI();
     $('btnHeroAnalyze').addEventListener('click', () => {
       const txt = $('heroPasteArea').value.trim();
       if (!txt) return showError('heroError', 'Please paste your EXPORTSTATS JSON first.');
