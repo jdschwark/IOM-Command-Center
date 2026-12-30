@@ -125,6 +125,19 @@ a:hover { text-decoration: underline; }
   color: var(--text-dim);
 }
 .save-badge strong { color: var(--text); }
+.norm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: help;
+}
 
 /* Buttons & Inputs */
 .btn {
@@ -1475,26 +1488,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const w4Built = statues.w4.filter((x) => x >= 1).length;
     const w4Gilded = statues.w4.filter((x) => x >= 2).length;
 
-    // Export quality warnings
+    // Export quality warnings (modified-floor debuffs & active temporary buffs are auto-normalized by calculators)
     const warnings = [];
     const currentFloor = num('current_floor', 1);
-    const mods = (window.IOM_DATA && window.IOM_DATA.floorModifiers) || [];
-    const activeFloorMods = mods.filter((m) => currentFloor >= m.from && currentFloor <= m.to);
-    if (activeFloorMods.length > 0) {
-      warnings.push({
-        level: 'warn',
-        title: `Exported on Modified Floor ${currentFloor}`,
-        detail: `Floor ${currentFloor} has modifier(s): ${activeFloorMods.map((m) => m.note).join(', ')}. Some exported stats (like Game Speed or Golden Floor Chance) may reflect this floor's debuff.`,
-      });
-    }
     const w3DebuffRemoved = (arr('fishing_notices_array')[14] || 0) >= 1;
-    if (currentFloor >= 73 && currentFloor <= 102 && !w3DebuffRemoved) {
-      warnings.push({
-        level: 'warn',
-        title: 'Exported in World 3 before -30% Speed Debuff Removal',
-        detail: 'Your exported Game Speed includes the -30% World 3 penalty because you were on Floor ' + currentFloor + '.',
-      });
-    }
     if (!bool('is_drone_elixir_equipped') && num('obelisk_level') >= 23) {
       warnings.push({
         level: 'info',
@@ -1968,6 +1965,58 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     };
   }
 
+  function getCleanGameSpeed(profile) {
+    const curFloor = profile.num('current_floor', 1);
+    const curFloorInfo = getFloorInfo(curFloor);
+    const w3DebuffRemoved = profile.meta ? profile.meta.w3DebuffRemoved : (profile.arr('fishing_notices_array')[14] || 0) >= 1;
+    const rawGs = Math.max(0.1, profile.num('game_speed_multi', 1));
+    let cleanGs = rawGs;
+    const stripped = [];
+    if (curFloorInfo.speedMultiMod < 1) {
+      cleanGs /= curFloorInfo.speedMultiMod;
+      stripped.push(`F${curFloor} -${Math.round((1 - curFloorInfo.speedMultiMod) * 100)}% speed`);
+    }
+    if (curFloorInfo.world === 3 && !w3DebuffRemoved) {
+      cleanGs /= 0.7;
+      stripped.push('W3 -30% speed');
+    }
+    return { rawGs, cleanGs, stripped, curFloorInfo };
+  }
+
+  function getCleanBombRecharge(profile) {
+    const rawBombRech = Math.max(0.1, profile.num('bomb_recharge_speed', 1));
+    const lbUp = profile.arr('lootbug_and_elixir_uptime_array');
+    const bomb10xExportActive = (lbUp[2] || 0) > 0;
+    const cleanBombRech = bomb10xExportActive ? rawBombRech / 10 : rawBombRech;
+    return { rawBombRech, cleanBombRech, bomb10xExportActive };
+  }
+
+  function getExportNormalizations(profile) {
+    const gsInfo = getCleanGameSpeed(profile);
+    const bombInfo = getCleanBombRecharge(profile);
+    const lbUp = profile.arr('lootbug_and_elixir_uptime_array');
+    const ss3xStripped = (lbUp[8] || 0) > 0;
+    const curFloor = gsInfo.curFloorInfo.floor;
+    const floorNotes = gsInfo.curFloorInfo.notes.filter((n) => !/game speed/i.test(n));
+    const items = [
+      ...gsInfo.stripped,
+      ...(bombInfo.bomb10xExportActive ? ['10× Bomb Recharge buff'] : []),
+      ...(ss3xStripped ? ['3× Super Star buff'] : []),
+      ...floorNotes.map((n) => `F${curFloor} ${n}`),
+    ];
+    return {
+      items,
+      speedStripped: gsInfo.stripped,
+      bomb10xStripped: bombInfo.bomb10xExportActive,
+      ss3xStripped,
+      floorNotes,
+      cleanGs: gsInfo.cleanGs,
+      rawGs: gsInfo.rawGs,
+      cleanBombRech: bombInfo.cleanBombRech,
+      rawBombRech: bombInfo.rawBombRech,
+    };
+  }
+
   function getEffectiveVoidPortalStats(profile) {
     const owned = profile.arr('drones_suit_owned_array');
     const suits = profile.arr('drones_suit_level_array');
@@ -1976,12 +2025,15 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const voidOwned = (owned[7] || 0) >= 1;
     const voidSuitLvl = suits[7] || 0;
     const voidGrade = profile.num('void_fuel_grade', 0);
+    const curFloorInfo = getFloorInfo(profile.num('current_floor', 1));
 
     // If Void Drone was unequipped at EXPORTSTATS time, void_portal_chance drops to 0 in JSON.
     // Reconstruct exact fueled Void Portal Chance from Suit + Portal Schmortal (+5%) + Themis Idol (+0.1%/lv, max 10%).
     let vpCh = clamp(profile.num('void_portal_chance', 0) / 100, 0, 1);
     let reconstructed = false;
-    if (vpCh <= 0 && voidOwned) {
+    if (vpCh > 0 && curFloorInfo.portalMultiMod < 1) {
+      vpCh = clamp(vpCh / curFloorInfo.portalMultiMod, 0, 1);
+    } else if (vpCh <= 0 && voidOwned) {
       const suitPct = 10 + 2 * voidSuitLvl;
       const portalSchmortalPct = (skills[64] || 0) >= 1 ? 5 : 0;
       const themisPct = Math.min(10, 0.1 * (idols[31] || 0));
@@ -2106,6 +2158,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     let galFloorCh = worldsUnlocked >= 3 ? clamp(profile.num('galactic_floor_chance', 0) / 100, 0, 1) : 0;
     const galFloorMu = Math.max(1, profile.num('galactic_floor_multi', 1));
     let priFloorCh = worldsUnlocked >= 4 ? clamp(profile.num('prismatic_floor_chance', 0) / 100, 0, 1) : 0;
+    if (curFloorInfo.prismaticDelta < 0 && priFloorCh > 0) priFloorCh = clamp(priFloorCh - curFloorInfo.prismaticDelta, 0, 1);
     let priFloorMu = Math.max(1, profile.num('prismatic_floor_multi', 1));
     if (prismExportEq || prismExportFuel) galFloorCh = Math.max(0, galFloorCh - prismGalCh);
     if (prismTarget) galFloorCh = Math.min(1, galFloorCh + prismGalCh);
@@ -2175,9 +2228,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const recBarBomb = singleTransBarScore > singleBopBarScore ? 'Transmuter' : 'BoP';
 
     const oresPerScreen = Math.max(1, profile.num('ores_per_screen', 12));
-    let gameSpeed = Math.max(0.1, profile.num('game_speed_multi', 1));
-    if (curFloorInfo.speedMultiMod < 1) gameSpeed /= curFloorInfo.speedMultiMod;
-    if (curFloorInfo.world === 3 && !w3DebuffRemoved) gameSpeed /= 0.7;
+    const gameSpeed = getCleanGameSpeed(profile).cleanGs;
     const baseFloorsPerHr = 2880; // 3600 / 1.25s base floor clear
 
     // Void portal expected multiplier
@@ -2367,10 +2418,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const glVeinCh = clamp(profile.num('gleaming_vein_chance', 0) / 100, 0, 1);
     const glVeinMu = Math.max(1, profile.num('gleaming_vein_multi', 1));
     const oresPerScreen = Math.max(1, profile.num('ores_per_screen', 12));
-    const curFloorInfo = getFloorInfo(profile.num('current_floor', 1));
-    let gameSpeed = Math.max(0.1, profile.num('game_speed_multi', 1));
-    if (curFloorInfo.speedMultiMod < 1) gameSpeed /= curFloorInfo.speedMultiMod;
-    if (curFloorInfo.world === 3 && !w3DebuffRemoved) gameSpeed /= 0.7;
+    const gameSpeed = getCleanGameSpeed(profile).cleanGs;
     const researched2x = profile.num('vein_2x_spawn_array', 0) >= veinIdx ? 2 : 1;
 
     // Average vein value multiplier (includes manual Vein Card Multi, not in EXPORTSTATS JSON)
@@ -3533,7 +3581,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     const starSpawnRate = adjStarSpawnRate * (opts.starSpawnMult || 1);
     const superStarSpawnRate = adjSsSpawnRate;
-    const gameSpeed = profile.num('game_speed_multi', 1) * (opts.gameSpeedMult || 1);
+    const gameSpeed = getCleanGameSpeed(profile).cleanGs * (opts.gameSpeedMult || 1);
 
     const dblCh = clamp(profile.num('star_double_spawn_chance', 0), 0, 100) / 100;
     const trpCh = clamp(adjTripleChance, 0, 100) / 100;
@@ -3677,8 +3725,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
   // Verified against IOM - Ultimate Gem Calculator v2.2 (MyCalc!)
   // =========================================================================
   function calcGemAndBarRates(profile, opts = {}) {
-    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
-    const bombRech = Math.max(0.1, profile.num('bomb_recharge_speed', 1));
+    const gs = getCleanGameSpeed(profile).cleanGs;
+    const { cleanBombRech: bombRech, bomb10xExportActive } = getCleanBombRecharge(profile);
     const freeBombCh = clamp(profile.num('bomb_free_chance', 0) / 100, 0, 0.95);
     const freeBombMult = 1 / (1 - freeBombCh);
     const cherry3xCh = clamp(profile.num('bomb_cherry3x_chance', 0) / 100, 0, 1);
@@ -3950,6 +3998,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       barHighOre,
       barOreRows,
       barBomb,
+      bomb10xExportActive,
+      cleanBombRech: bombRech,
+      cleanGs: gs,
     };
   }
 
@@ -4058,7 +4109,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       );
 
     const atkSpd = Math.max(0.5, profile.num('pickaxe_attack_speed_per_second', 1));
-    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
+    const gs = getCleanGameSpeed(profile).cleanGs;
     const fightDurSec = 30 + profile.num('obelisk_timer_add', 0);
     const cooldownRealSec = (1200 * clamp(profile.num('obelisk_cooldown_multi', 1), 0.05, 1)) / gs;
     const hitsPerFight = atkSpd * fightDurSec;
@@ -4315,7 +4366,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const includeSave = opts.includeSave !== undefined ? Boolean(opts.includeSave) : true;
     const fuelDepletionFloor = Boolean(opts.fuelDepletionFloor); // 2x ticks/s on fuel depletion floors
 
-    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
+    const gs = getCleanGameSpeed(profile).cleanGs;
     const expMulti = Math.max(0.1, profile.num('coal_drone_exp_multi', 1));
     const durMulti = Math.max(0.1, profile.num('coal_fuel_duration_multi', 1));
     const saveCh = clamp(profile.num('coal_fuel_save_chance', 0), 0, 95);
@@ -4659,7 +4710,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     const ob = profile.meta.obeliskLevel;
     const tele = profile.meta.telescope;
-    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
+    const gs = getCleanGameSpeed(profile).cleanGs;
     const costRed = profile.num('lootbug_gem_cost_reduction', 0);
     const lootMulti = Math.max(1, profile.num('lootbug_loot_multi', 1));
     const goldCh = clamp(profile.num('lootbug_golden_chance', 0) / 100, 0, 1);
@@ -4936,7 +4987,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     const fuelDurMulti = Math.max(0.1, profile.num('coal_fuel_duration_multi', 1));
     const fuelSaveCh = clamp(profile.num('coal_fuel_save_chance', 0) / 100, 0, 0.99);
-    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
+    const gs = getCleanGameSpeed(profile).cleanGs;
 
     const droneRows = selectedDroneIds
       .map((id) => {
@@ -5370,6 +5421,35 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             obPushStack.canBreakArmor,
           `raw=${obRaw.baseDmg.toExponential(2)}, push2.5x=${obPushStack.baseDmg.toExponential(2)}, totalMult=${obPushStack.totalDmgMult.toFixed(2)}`
         );
+
+        // Export auto-normalization: exporting on F97 (-25% speed) & mid-10x Bomb Recharge must match clean F1 export!
+        const dirtyRaw = JSON.parse(JSON.stringify(p.raw));
+        const ds = dirtyRaw.stats || dirtyRaw;
+        ds.current_floor = 97;
+        ds.game_speed_multi = p.num('game_speed_multi', 1) * 0.75;
+        ds.bomb_recharge_speed = p.num('bomb_recharge_speed', 1) * 10;
+        ds.lootbug_and_elixir_uptime_array[2] = 180;
+        const pDirty = PARSER.detectAndParse(dirtyRaw).profile;
+        const gDirty = calcGemAndBarRates(pDirty);
+        const stDirty = calcStarGain(pDirty, { mode: 'Offline', cardMult: 4, starburstFueled: true, midasFueled: pDirty.meta.midasEnhanced, elixirEquipped: true });
+        const drDirty = calcDroneGradeAndCards(pDirty);
+        const drClean = calcDroneGradeAndCards(p);
+        assert(
+          'Export auto-normalization strips F97 -25% speed & active 10x Bomb Recharge across all calculators',
+          Math.abs(gDirty.maxGemsPerDay - g.maxGemsPerDay) < 1e-4 &&
+            Math.abs(stDirty.userStarPerHr - st.userStarPerHr) < 1e-4 &&
+            Math.abs(drDirty.timeNeededRealSec - drClean.timeNeededRealSec) < 1e-4 &&
+            gDirty.bomb10xExportActive === true &&
+            pDirty.warnings.every((w) => !w.title.includes('Modified Floor')),
+          `gemsDirty=${gDirty.maxGemsPerDay.toFixed(1)} vs ${g.maxGemsPerDay.toFixed(1)}, starsDirty=${stDirty.userStarPerHr.toFixed(1)} vs ${st.userStarPerHr.toFixed(1)}`
+        );
+      }
+      if (key === 'endgame_w4') {
+        assert(
+          'endgame_w4 active 10x Bomb Recharge buff auto-stripped from bomb_recharge_speed',
+          g.bomb10xExportActive === true && g.cleanBombRech > 80 && g.cleanBombRech < 150,
+          `cleanBombRech=${g.cleanBombRech.toFixed(2)}`
+        );
       }
     }
 
@@ -5381,6 +5461,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     calcObeliskStats,
     analyzeNextObelisk,
     getFloorInfo,
+    getCleanGameSpeed,
+    getCleanBombRecharge,
+    getExportNormalizations,
     calcBestOreFloors,
     calcBestVeinFloors,
     calcOfflineVeinsSummary,
@@ -6440,12 +6523,20 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const { gemCalc, starCalc, veinSum } = computeDerived();
     const phase = PROG.getGamePhase(p);
     const dl = state.deltas || {};
+    const norm = CALC.getExportNormalizations(p);
+    const normBadgeHtml =
+      norm.items.length > 0
+        ? `<span class="norm-pill" tabindex="0" data-tip="${esc(
+            `Exported on F${m.currentFloor} — automatically stripped & normalized across all calculators: ${norm.items.join(', ')}. You can export on any floor and mid-buff without dropping to Floor 1.`
+          )}">✓ Normalized (${norm.items.length})</span>`
+        : '';
 
     $('saveMetaBadge').innerHTML = `
       <span style="color:${phase.color}">●</span>
       <strong>${esc(p.version)}</strong>
       <span>· Ob ${m.obeliskLevel} · W${m.worldsUnlocked}</span>
       <span>· ${esc(relativeTime(p.exportedAt))}</span>
+      ${normBadgeHtml}
     `;
 
     const kpis = [
@@ -6458,8 +6549,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         label: 'Max Gems / Day',
         val: fmtNum(gemCalc.maxGemsPerDay),
         delta: fmtDeltaPill(dl.gemsDay),
-        sub: `${fmtNum(gemCalc.maxGemsPerHr)}/hr · Elx ${gemCalc.bombBuffMult.toFixed(1)}x${gemCalc.froggerProfitHr > 0 ? ' · Frog ✓' : ''}`,
-        title: `Ultimate Gem Calc v2.2 Setup: Bombs w/ ${gemCalc.bombBuffMult.toFixed(2)}x 10x-buff (${gemCalc.elixir10xMinsHr.toFixed(1)}m/hr Elixir w/ ${gemCalc.elixirCritCh}% crit + ${gemCalc.lb10xMinsHr.toFixed(1)}m/hr Lootbugs) + Freebies/Stonks (${fmtNum(gemCalc.gemsFromFreebiesHr + gemCalc.gemsFromStonksHr)}/hr) + Fueled Frogger (+${fmtNum(gemCalc.froggerProfitHr)}/hr net). Click to open Gems.`,
+        sub: `${fmtNum(gemCalc.maxGemsPerHr)}/hr · Elx ${gemCalc.bombBuffMult.toFixed(1)}x${gemCalc.froggerProfitHr > 0 ? ' · Frog ✓' : ''}${gemCalc.bomb10xExportActive ? ' · 10x stripped ✓' : ''}`,
+        title: `Ultimate Gem Calc v2.2 Setup: Bombs w/ ${gemCalc.bombBuffMult.toFixed(2)}x 10x-buff (${gemCalc.elixir10xMinsHr.toFixed(1)}m/hr Elixir w/ ${gemCalc.elixirCritCh}% crit + ${gemCalc.lb10xMinsHr.toFixed(1)}m/hr Lootbugs) + Freebies/Stonks (${fmtNum(gemCalc.gemsFromFreebiesHr + gemCalc.gemsFromStonksHr)}/hr) + Fueled Frogger (+${fmtNum(gemCalc.froggerProfitHr)}/hr net).${gemCalc.bomb10xExportActive ? ' Active 10x Bomb Recharge buff at export was automatically stripped.' : ''} Click to open Gems.`,
         color: '#fbbf24',
         primary: true,
         nav: 'gems-bars',
@@ -6484,7 +6575,17 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         primary: true,
         nav: 'best-floor:vein',
       },
-      { label: 'Game Speed', val: `${p.num('game_speed_multi', 1).toFixed(2)}x`, sub: m.w3DebuffRemoved ? 'W3 Debuff Removed ✓' : 'W3 -30% Active', color: '#2dd4bf', nav: 'best-floor:ore' },
+      {
+        label: 'Game Speed',
+        val: `${norm.cleanGs.toFixed(2)}x`,
+        sub: norm.speedStripped.length > 0 ? `✓ Stripped ${norm.speedStripped.join(', ')}` : m.w3DebuffRemoved ? 'W3 Debuff Removed ✓' : 'W3 -30% Active',
+        title:
+          norm.speedStripped.length > 0
+            ? `Normalized Game Speed: ${norm.cleanGs.toFixed(2)}x (raw export on F${m.currentFloor} was ${norm.rawGs.toFixed(2)}x; auto-stripped ${norm.speedStripped.join(', ')})`
+            : `Clean Game Speed: ${norm.cleanGs.toFixed(2)}x`,
+        color: '#2dd4bf',
+        nav: 'best-floor:ore',
+      },
     ];
 
     $('kpiRibbon').innerHTML = kpis
@@ -10442,18 +10543,18 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     };
     const hideTip = () => { if (tooltipEl) tooltipEl.classList.remove('visible'); };
     document.addEventListener('mouseover', (e) => {
-      const t = e.target.closest?.('.help-tip');
+      const t = e.target.closest?.('.help-tip, .norm-pill');
       if (t) showTip(t);
     });
     document.addEventListener('mouseout', (e) => {
-      if (e.target.closest?.('.help-tip')) hideTip();
+      if (e.target.closest?.('.help-tip, .norm-pill')) hideTip();
     });
     document.addEventListener('focusin', (e) => {
-      const t = e.target.closest?.('.help-tip');
+      const t = e.target.closest?.('.help-tip, .norm-pill');
       if (t) showTip(t);
     });
     document.addEventListener('focusout', (e) => {
-      if (e.target.closest?.('.help-tip')) hideTip();
+      if (e.target.closest?.('.help-tip, .norm-pill')) hideTip();
     });
     window.addEventListener('scroll', () => { hideTip(); closeOtherMenu(); }, true);
 
