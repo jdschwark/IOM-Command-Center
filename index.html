@@ -1824,8 +1824,14 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const barBomb = getEffectiveBarBombStats(profile, opts);
     const { hasGoldenBop, hasGoldenTrans, goldenBop, goldenTrans, bopMult, bopMakeGold, transMult, transBopCh } = barBomb;
 
-    // Strip export-active bonuses, then apply desired toggles
-    const gFloorCh = clamp(profile.num('golden_floor_chance', 0) / 100, 0, 1);
+    // Strip export-active floor modifiers & buffs so exporting on a modified floor (e.g. F99/F97) never distorts other floors
+    const curFloorInfo = getFloorInfo(profile.num('current_floor', 1));
+    const rawGFloorCh = clamp(profile.num('golden_floor_chance', 0) / 100, 0, 1);
+    const gFloorReconstructed =
+      curFloorInfo.goldenFloorCap !== null &&
+      Math.abs(rawGFloorCh - curFloorInfo.goldenFloorCap) < 0.001 &&
+      worldsUnlocked >= 2;
+    const gFloorCh = gFloorReconstructed ? 1 : rawGFloorCh;
     let gFloorMu = Math.max(1, profile.num('golden_floor_multi', 1));
     if (chainExport) gFloorMu /= chainFactor;
     if (chainTarget) gFloorMu *= chainFactor;
@@ -1836,6 +1842,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     let rFloorCh = worldsUnlocked >= 2 ? clamp(profile.num('rainbow_floor_chance', 0) / 100, 0, 1) : 0;
     let rFloorMu = Math.max(1, profile.num('rainbow_floor_multi', 1));
+    if (curFloorInfo.rainbowMultiMod < 1) rFloorMu /= curFloorInfo.rainbowMultiMod;
     if (worldsUnlocked >= 2) {
       if (lollipopExport) { rFloorCh = Math.max(0, rFloorCh - lollipopVal / 100); rFloorMu /= lollipopVal; }
       if (lollipopTarget) { rFloorCh = Math.min(1, rFloorCh + lollipopVal / 100); rFloorMu *= lollipopVal; }
@@ -1852,6 +1859,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     let gOreCh = worldsUnlocked >= 3 ? clamp(profile.num('golden_ore_chance', 0) / 100, 0, 1) : 0;
     let gOreMu = Math.max(1, profile.num('golden_ore_multi', 1));
+    if (curFloorInfo.goldenOreMultiMod < 1) gOreMu /= curFloorInfo.goldenOreMultiMod;
     if (worldsUnlocked >= 3) {
       if (lasagnaExport) { gOreCh = Math.max(0, gOreCh - lasagnaOreCh); gOreMu /= lasagnaOreMult; }
       if (lasagnaTarget) { gOreCh = Math.min(1, gOreCh + lasagnaOreCh); gOreMu *= lasagnaOreMult; }
@@ -1863,18 +1871,33 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     const rOreCh = worldsUnlocked >= 4 ? clamp(profile.num('rainbow_ore_chance', 0) / 100, 0, 1) : 0;
     const rOreMu = Math.max(1, profile.num('rainbow_ore_multi', 1));
+
+    // Triple Rock (multi_rock_chance): capped at 100% -> up to 3.0x ores per rock; Eye of Newt adds +50%
+    let multiRockChPct = profile.num('multi_rock_chance', 0);
+    if (eyeExport) multiRockChPct = Math.max(0, multiRockChPct - 50);
+    if (eyeTarget) multiRockChPct += 50;
+    const multiRockMult = 1 + 2 * clamp(multiRockChPct / 100, 0, 1);
+
+    // Individual Ore & Bar Card multipliers (not exported in EXPORTSTATS; user-configurable)
+    const oreCardMult = Math.max(1, Number(opts.oreCardMult || 1));
+    const barCardMult = Math.max(1, Number(opts.barCardMult || 1));
+
     let oreIncomeMu = Math.max(1, profile.num('ore_income_multi', 1));
     if (ore2xExport) oreIncomeMu /= 2;
     if (ore2xTarget) oreIncomeMu *= 2;
-    const effOreIncomeMu = bopActive
-      ? oreIncomeMu * bopMult
-      : transActive
-      ? oreIncomeMu * ((1 - transBopCh) + transBopCh * bopMult)
-      : oreIncomeMu;
+    const effOreIncomeMu =
+      (bopActive
+        ? oreIncomeMu * bopMult
+        : transActive
+        ? oreIncomeMu * ((1 - transBopCh) + transBopCh * bopMult)
+        : oreIncomeMu) *
+      multiRockMult *
+      oreCardMult;
 
-    // Bar crafting & Transmuter conversion rates (exact match with BoP vs Transmuter Breakpoint tab)
+    // Bar crafting & Transmuter conversion rates (exact match with BoP vs Transmuter Breakpoint tab + bar_output_multi + Bar Card)
     const oreObj = window.IOM_DATA.ores[targetOreIdx - 1];
     const barCostMulti = clamp(profile.num('bar_craft_cost_multi', 1), 0.01, 1);
+    const barOutMult = Math.max(1, profile.num('bar_output_multi', 1));
     const effCost = Math.max(1, Math.floor(((oreObj && oreObj.baseCost) || 10) * barCostMulti));
     const c2x = 1 + clamp(profile.num('double_craft_chance', 0) / 100, 0, 1);
     const c3x = 1 + 2 * clamp(profile.num('triple_craft_chance', 0) / 100, 0, 1);
@@ -1884,19 +1907,22 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const c100x = 1 + 99 * clamp(profile.num('craft_100x_chance', 0) / 100, 0, 1);
     const freeCraft = clamp(profile.num('free_craft_chance', 0) / 100, 0, 0.99);
     const finalCraftMult = (c2x * c3x * c5x * c10x * c20x * c100x) / (1 - freeCraft);
-    const craftBarsPerOre = finalCraftMult / effCost;
-    const directBarsPerOre = transActive ? transMult : 0;
+    const barGlobalMult = barOutMult * barCardMult;
+    const craftBarsPerOre = (finalCraftMult / effCost) * barGlobalMult;
+    const directBarsPerOre = (transActive ? transMult : 0) * barGlobalMult;
     const totalBarsPerOre = directBarsPerOre + craftBarsPerOre;
 
     const goldBaseMultClean = 1 + gOreCh * (gOreMu - 1);
     const goldBopMultClean = 1 + bopGoldCh * (gOreMu - 1);
     const transOreFactorClean = (1 - transBopCh) * goldBaseMultClean + transBopCh * bopMult * goldBopMultClean;
-    const singleBopBarScore = bopMult * goldBopMultClean * craftBarsPerOre;
-    const singleTransBarScore = transOreFactorClean * (transMult + craftBarsPerOre);
+    const singleBopBarScore = bopMult * goldBopMultClean * (finalCraftMult / effCost);
+    const singleTransBarScore = transOreFactorClean * (transMult + finalCraftMult / effCost);
     const recBarBomb = singleTransBarScore > singleBopBarScore ? 'Transmuter' : 'BoP';
 
     const oresPerScreen = Math.max(1, profile.num('ores_per_screen', 12));
-    const gameSpeed = Math.max(0.1, profile.num('game_speed_multi', 1));
+    let gameSpeed = Math.max(0.1, profile.num('game_speed_multi', 1));
+    if (curFloorInfo.speedMultiMod < 1) gameSpeed /= curFloorInfo.speedMultiMod;
+    if (curFloorInfo.world === 3 && !w3DebuffRemoved) gameSpeed /= 0.7;
     const baseFloorsPerHr = 2880; // 3600 / 1.25s base floor clear
 
     // Void portal expected multiplier
@@ -1948,6 +1974,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       const floorMult =
         oreTierBombMult *
         oreIncomeMu *
+        multiRockMult *
+        oreCardMult *
         ((1 - gEff) + gEff * gFloorMu) *
         ((1 - rFloorCh) +
           rFloorCh *
@@ -2015,7 +2043,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         ore2xExport, ore2xTarget,
         bombMode, bopActive, transActive, hasGoldenBop, hasGoldenTrans, goldenBop, goldenTrans,
         bopMult, bopMakeGold, transMult, transBopCh,
-        effCost, finalCraftMult, recBarBomb,
+        effCost, finalCraftMult, barOutMult, multiRockMult, oreCardMult, barCardMult, gFloorReconstructed, recBarBomb,
       },
     };
   }
@@ -4165,7 +4193,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const ownedDrones = profile.arr('drones_suit_owned_array');
     const vsOwned = (ownedDrones[6] || 0) >= 1;
     const chainOwned = (ownedDrones[1] || 0) >= 1;
-    const barOutMult = Math.max(1, profile.num('bar_output_multi', 1));
+    const prismOwned = (ownedDrones[9] || 0) >= 1;
+    const defCardMult = profile.meta.obeliskLevel >= 35 ? 4 : profile.meta.obeliskLevel >= 20 ? 2 : 1;
+    const oreCardMult = Math.max(1, Number(derived.oreCardMult || defCardMult));
+    const barCardMult = Math.max(1, Number(derived.barCardMult || defCardMult));
 
     // Discord Consensus Tribute Priority Order (#ob62-63 Pikmin & DerSucher pins)
     const TRIBUTE_PRIORITY_ORDER = [
@@ -4207,21 +4238,25 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           const oreName = label.replace(/\s+bars$/i, '').trim().toLowerCase();
           const oreObj = ores.find((o) => o.name.toLowerCase() === oreName);
           if (oreObj) {
+            const barRow = gemRates.barOreRows.find((r) => r.index === oreObj.index);
+            const bestSingleBomb = barRow?.winner === 'Transmuter' ? 'trans' : 'bop';
             const oreRes = calcBestOreFloors(profile, oreObj.index, {
-              mode: 'Offline',
+              mode: 'Online',
               chainFueled: chainOwned,
+              prismFueled: prismOwned,
               useLasagna: true,
               useLollipop: true,
+              usePizza: true,
+              useSteak: true,
+              useEyeOfNewt: true,
               use2xOreBuff: true,
-              useBop: true,
+              bombMode: bestSingleBomb,
+              oreCardMult,
+              barCardMult,
             });
             const bestOre = oreRes.topFloors[0];
-            const barRow = gemRates.barOreRows.find((r) => r.index === oreObj.index);
-            const effCost = barRow ? barRow.effCost : Math.max(1, Math.floor(oreObj.baseCost * gemRates.barCostMulti));
-            const barsPerOre = (gemRates.finalCraftMult * barOutMult) / effCost;
-            const transBoost = barRow && barRow.winner === 'Transmuter' && barRow.bopBars > 0 ? barRow.transBars / barRow.bopBars : 1;
-            rateHr = (bestOre ? bestOre.bestPerHr : 0) * barsPerOre * transBoost;
-            note = `F${bestOre?.floor || '?'} · ${barRow?.winner === 'Transmuter' ? 'Trans' : 'BoP'}`;
+            rateHr = bestOre ? bestOre.bestBarsPerHr : 0;
+            note = `F${bestOre?.floor || '?'} · ${bestSingleBomb === 'trans' ? 'Trans' : 'BoP'} · ${oreCardMult}x/${barCardMult}x Cards`;
           }
         } else if (lower.endsWith('veins')) {
           kind = 'veins';
@@ -5762,6 +5797,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       bombMode: 'none', // 'none' | 'bop' | 'trans' | 'both'
       simGoldenBop: null, // null = auto from save (D5T2 Radioactive Slug)
       simGoldenTrans: null, // null = auto from save (Plat Statue of Ignition)
+      oreCardMult: savedPrefs.oreCardMult ?? 4,
+      barCardMult: savedPrefs.barCardMult ?? 4,
       veinseekerFueled: false,
       useStrawberries: false,
       useIceCream: false,
@@ -5857,6 +5894,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       bombCardMult: state.gemOpts.bombCardMult,
       buyLb10x: state.gemOpts.buyLb10x,
       floorModeOpt: state.floorOpts.mode,
+      oreCardMult: state.floorOpts.oreCardMult,
+      barCardMult: state.floorOpts.barCardMult,
       cherryFounder: state.gemOpts.cherryFounder,
       droneIncludeSave: state.calcOpts.droneIncludeSave,
       droneDepletionFloor: state.calcOpts.droneDepletionFloor,
@@ -6849,6 +6888,14 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                 <option value="both" ${fm.bombMode === 'both' ? 'selected' : ''}>${fm.goldenBop ? 'Golden BoP' : 'BoP'} + ${fm.goldenTrans ? 'Golden Trans' : 'Trans'} (Spooning)</option>
               </select>
             </div>
+            <div class="field">
+              <label>Ore Card Multi ${tip('Your Ore Card multiplier for the target ore (not in EXPORTSTATS JSON): None 1x · Base 1.5x · Gilded 2x · Polychrome 4x+ · Infernal 8x+. Also powers Tribute Bottleneck bar ETAs.')}</label>
+              <input type="number" id="inpOreCardMult" value="${state.floorOpts.oreCardMult}" min="1" max="100" step="0.5" style="width:92px" />
+            </div>
+            <div class="field">
+              <label>Bar Card Multi ${tip('Your Bar Card multiplier for the target bar (not in EXPORTSTATS JSON): None 1x · Base 1.5x · Gilded 2x · Polychrome 4x+ · Infernal 8x+. Also powers Tribute Bottleneck bar ETAs.')}</label>
+              <input type="number" id="inpBarCardMult" value="${state.floorOpts.barCardMult}" min="1" max="100" step="0.5" style="width:92px" />
+            </div>
             <label class="manual-check-label${modCls(fm.goldenBop, fm.hasGoldenBop)}" title="D5T2 Radioactive Slug unlock (2x BoP Ore Multi). Save: ${fm.hasGoldenBop ? 'Unlocked' : 'Not yet unlocked'}">
               <input type="checkbox" id="chkFlGoldenBop" ${fm.goldenBop ? 'checked' : ''} />
               ✨ Golden BoP (2x)${modDot(fm.goldenBop, fm.hasGoldenBop)}
@@ -6910,15 +6957,15 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           <div class="stat-box">
             <div class="lbl">Est. Ore / Hour (${res.mode})</div>
             <div class="val num" style="color:var(--cyan)">${best ? fmtNum(best.bestPerHr) : '—'}</div>
-            <div class="sub">GFl ${fmtNum(res.adj.gFloorMu)}x · RFl ${fmtPct(res.adj.rFloorCh * 100, 1)} (${fmtNum(res.adj.rFloorMu)}x) · GOre ${fmtPct(res.adj.gOreCh * 100, 1)} (${fmtNum(res.adj.gOreMu)}x)</div>
+            <div class="sub">GFl ${fmtPct(res.adj.gFloorCh * 100, 0)}${fm.gFloorReconstructed ? ' (un-capped)' : ''} ${fmtNum(res.adj.gFloorMu)}x · ${fm.multiRockMult.toFixed(1)}x Rock · ${fm.oreCardMult}x Ore Card</div>
           </div>
           <div class="stat-box">
             <div class="lbl">Est. Bars / Hour (${bombShortLabel})</div>
             <div class="val num" style="color:${fm.transActive ? 'var(--purple)' : 'var(--emerald)'}">${best ? fmtNum(best.bestBarsPerHr) : '—'}</div>
             <div class="sub">${
               best && fm.transActive
-                ? `${fmtNum(best.directBarsPerHr)} trans + ${fmtNum(best.craftedBarsPerHr)} craft · Best single: ${fm.recBarBomb}`
-                : `${fmtNum(fm.finalCraftMult)}x craft / ${fm.effCost} ore · Best single: ${fm.recBarBomb}`
+                ? `${fmtNum(best.directBarsPerHr)} trans + ${fmtNum(best.craftedBarsPerHr)} craft · BarOut ${fm.barOutMult.toFixed(2)}x · ${fm.barCardMult}x Bar Card`
+                : `Craft ${fmtNum(fm.finalCraftMult)}x / ${fm.effCost} · BarOut ${fm.barOutMult.toFixed(2)}x · ${fm.barCardMult}x Bar Card`
             }</div>
           </div>
           <div class="stat-box">
@@ -7433,6 +7480,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('chkFlChain')) $('chkFlChain').addEventListener('change', (e) => { state.floorOpts.chainFueled = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlPrism')) $('chkFlPrism').addEventListener('change', (e) => { state.floorOpts.prismFueled = e.target.checked; renderBestFloorTab(); });
     if ($('selFloorBombMode')) $('selFloorBombMode').addEventListener('change', (e) => { state.floorOpts.bombMode = e.target.value; renderBestFloorTab(); });
+    if ($('inpOreCardMult')) $('inpOreCardMult').addEventListener('change', (e) => { state.floorOpts.oreCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderBestFloorTab(); });
+    if ($('inpBarCardMult')) $('inpBarCardMult').addEventListener('change', (e) => { state.floorOpts.barCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderBestFloorTab(); });
     if ($('chkFlGoldenBop')) $('chkFlGoldenBop').addEventListener('change', (e) => { state.floorOpts.simGoldenBop = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlGoldenTrans')) $('chkFlGoldenTrans').addEventListener('change', (e) => { state.floorOpts.simGoldenTrans = e.target.checked; renderBestFloorTab(); });
     if ($('chkBarsGoldenBop')) $('chkBarsGoldenBop').addEventListener('change', (e) => { state.floorOpts.simGoldenBop = e.target.checked; renderBestFloorTab(); });
@@ -7832,7 +7881,12 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           ${renderTierCard(`${ico('notice2')} Tier 2 Docks (Cave – Galaxy)`, sp.t2, 'Every 50k T2 Notices')}
         </div>`;
     } else if (state.fishOpts.subView === 'docks') {
-      const tribPlan = CALC.calcTributeBottlenecks(effProfile, { ...derived, fishCalc: f })
+      const tribPlan = CALC.calcTributeBottlenecks(effProfile, {
+        ...derived,
+        fishCalc: f,
+        oreCardMult: state.floorOpts.oreCardMult,
+        barCardMult: state.floorOpts.barCardMult,
+      })
         .sort((a, b) => a.priorityRank - b.priorityRank)
         .slice(0, 5);
       const tribPlanHtml = tribPlan.length
@@ -8013,15 +8067,23 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         </div>`);
       }
     } else if (subView === 'docks') {
-      controlsTag = '✏️ Manual Inputs — Docks & Legendary Odds Setup';
-      controlsHint = 'Toggle Angler Drone & 3x Tick Buff to recalculate Legendary catch odds and average farm time.';
+      controlsTag = '✏️ Manual Inputs — Docks, Legendaries & Tribute ETAs';
+      controlsHint = 'Toggle Angler/3x Tick for Legendary odds, and set your Ore/Bar Card multipliers for accurate Tribute Bar ETAs.';
       controlsItems.push(`
         <label class="manual-check-label">
           <input type="checkbox" id="chkAngler" ${state.fishOpts.assumeAnglerFueled ? 'checked' : ''} /> ${ico('angler')} Angler Fueled
         </label>
         <label class="manual-check-label">
           <input type="checkbox" id="chk3xTick" ${state.fishOpts.use3xTickBuff ? 'checked' : ''} /> ⚡ 3x Tick Buff
-        </label>`);
+        </label>
+        <div class="field">
+          <label>Ore Card Multi ${tip('Ore Card multiplier used for Tribute Bar ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
+          <input type="number" id="inpTribOreCard" value="${state.floorOpts.oreCardMult}" min="1" max="100" step="0.5" style="width:90px" />
+        </div>
+        <div class="field">
+          <label>Bar Card Multi ${tip('Bar Card multiplier used for Tribute Bar ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
+          <input type="number" id="inpTribBarCard" value="${state.floorOpts.barCardMult}" min="1" max="100" step="0.5" style="width:90px" />
+        </div>`);
     } else if (subView === 'fish') {
       controlsTag = '✏️ Manual Inputs — All 44 Fish Catch Rate Setup';
       controlsHint = 'Toggle 3x Tick Buff and enter your Fish Polychrome card multiplier to update Est. Fish / hr.';
@@ -8171,6 +8233,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('chkNoticeRoi')) $('chkNoticeRoi').addEventListener('change', (e) => { state.fishOpts.rankNoticeEnhances = e.target.checked; renderFishingTab(); });
     if ($('chkAngler')) $('chkAngler').addEventListener('change', (e) => { state.fishOpts.assumeAnglerFueled = e.target.checked; renderFishingTab(); });
     if ($('chk3xTick')) $('chk3xTick').addEventListener('change', (e) => { state.fishOpts.use3xTickBuff = e.target.checked; renderFishingTab(); });
+    if ($('inpTribOreCard')) $('inpTribOreCard').addEventListener('change', (e) => { state.floorOpts.oreCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderFishingTab(); });
+    if ($('inpTribBarCard')) $('inpTribBarCard').addEventListener('change', (e) => { state.floorOpts.barCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderFishingTab(); });
     if ($('inpFishPoly')) $('inpFishPoly').addEventListener('change', (e) => { state.fishOpts.polyCardMulti = Number(e.target.value) || 4; persistPrefs(); renderFishingTab(); });
     if ($('inpSushiPoly')) $('inpSushiPoly').addEventListener('change', (e) => { state.fishOpts.polyCardMulti = Number(e.target.value) || 4; persistPrefs(); renderFishingTab(); });
     if ($('inpSushiT1N')) $('inpSushiT1N').addEventListener('change', (e) => { state.fishOpts.t1Notices = Math.max(0, Number(e.target.value) || 0); persistPrefs(); renderFishingTab(); });
@@ -9645,6 +9709,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           });
           Object.assign(state.floorOpts, {
             mode: r.manualPrefs.floorModeOpt ?? state.floorOpts.mode,
+            oreCardMult: r.manualPrefs.oreCardMult ?? state.floorOpts.oreCardMult,
+            barCardMult: r.manualPrefs.barCardMult ?? state.floorOpts.barCardMult,
           });
           Object.assign(state.gemOpts, {
             freebieUptime: r.manualPrefs.freebieUptime ?? state.gemOpts.freebieUptime,
