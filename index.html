@@ -2062,15 +2062,22 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const itemUp = profile.arr('item_uptime_array');
     const lbUp = profile.arr('lootbug_and_elixir_uptime_array');
     const idols = profile.arr('idols_array');
+    const skills = profile.arr('skill_tree_nodes_array');
 
-    const vsOwned = (owned[4] || 0) >= 1;
-    const vsSuitLvl = suits[4] || 0;
+    const vsOwned = (owned[6] || 0) >= 1;
+    const vsSuitLvl = suits[6] || 0;
     const vsGrade = profile.num('veinseeker_fuel_grade', 0);
     const vsSpawnFactor = 1 + (10 + 2 * vsSuitLvl) / 100;
     const vsGoldFactor = 1 + 0.5 + 0.1 * vsGrade;
     const vsExportEq = profile.bool('is_drone_veinseeker_equipped');
     const vsExportFuel = profile.bool('is_drone_veinseeker_equipped_and_fueled');
     const vsTarget = opts.veinseekerFueled !== undefined ? Boolean(opts.veinseekerFueled) && vsOwned : vsExportFuel;
+
+    const vmUnlocked = (skills[33] || 0) >= 1;
+    const hasGoldenVm = profile.meta.blackHoleLevel >= 16;
+    const vmMorphCh = hasGoldenVm ? 0.20 : 0.10;
+    const useVeinmorpher = Boolean(opts.useVeinmorpher) && vmUnlocked;
+    const veinCardMult = Math.max(1, Number(opts.veinCardMult || 1));
 
     const strawMult = 1 + Math.min(2.0, 0.02 * (idols[2] || 0)); // Demeter idol
     const strawExport = (itemUp[7] || 0) > 0;
@@ -2093,7 +2100,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if (vein3xExport) veinIncomeMulti /= 3;
     if (vein3xTarget) veinIncomeMulti *= 3;
 
-    const gVeinCh = clamp(profile.num('golden_vein_chance', 0) / 100, 0, 1);
+    const baseGVeinCh = clamp(profile.num('golden_vein_chance', 0) / 100, 0, 1);
+    const gVeinCh = useVeinmorpher ? 1 - (1 - baseGVeinCh) * (1 - vmMorphCh) : baseGVeinCh;
     let gVeinMu = Math.max(1, profile.num('golden_vein_multi', 1));
     if (vsExportFuel) gVeinMu /= vsGoldFactor;
     if (vsTarget) gVeinMu *= vsGoldFactor;
@@ -2104,12 +2112,16 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const glVeinCh = clamp(profile.num('gleaming_vein_chance', 0) / 100, 0, 1);
     const glVeinMu = Math.max(1, profile.num('gleaming_vein_multi', 1));
     const oresPerScreen = Math.max(1, profile.num('ores_per_screen', 12));
-    const gameSpeed = Math.max(0.1, profile.num('game_speed_multi', 1));
+    const curFloorInfo = getFloorInfo(profile.num('current_floor', 1));
+    let gameSpeed = Math.max(0.1, profile.num('game_speed_multi', 1));
+    if (curFloorInfo.speedMultiMod < 1) gameSpeed /= curFloorInfo.speedMultiMod;
+    if (curFloorInfo.world === 3 && !w3DebuffRemoved) gameSpeed /= 0.7;
     const researched2x = profile.num('vein_2x_spawn_array', 0) >= veinIdx ? 2 : 1;
 
-    // Average vein value multiplier
+    // Average vein value multiplier (includes manual Vein Card Multi, not in EXPORTSTATS JSON)
     const avgVeinVal =
       veinIncomeMulti *
+      veinCardMult *
       ((1 - gVeinCh) +
         gVeinCh * gVeinMu * ((1 - rVeinCh) + rVeinCh * rVeinMu * ((1 - glVeinCh) + glVeinCh * glVeinMu)));
 
@@ -2130,8 +2142,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       vpBase *
       ((1 - gVpCh) + gVpCh * gVpMu * ((1 - rVpCh) + rVpCh * rVpMu * ((1 - galVpCh) + galVpCh * galVpMu)));
 
-    // Base spawn rate per rock on native floors
-    const nativeSpawnPerRock = Math.min(1, (veinSpawnMulti * researched2x) / (vein.rarity * 100));
+    // Base spawn rate per rock on native floors (+ Veinmorpher Bomb morph chance when enabled)
+    const baseSpawnPerRock = Math.min(1, (veinSpawnMulti * researched2x) / (vein.rarity * 100));
+    const nativeSpawnPerRock = useVeinmorpher ? 1 - (1 - baseSpawnPerRock) * (1 - vmMorphCh) : baseSpawnPerRock;
     const veinsInUnlocked = window.IOM_DATA.veins.filter((v) => v.firstFloor <= maxFloor).length;
 
     const results = [];
@@ -2177,20 +2190,22 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       mode,
       adj: { veinSpawnMulti, veinIncomeMulti, gVeinCh, gVeinMu },
       meta: {
-        vsGrade, vsSpawnFactor, vsGoldFactor, vsExportFuel, vsTarget,
+        vsOwned, vsGrade, vsSpawnFactor, vsGoldFactor, vsExportFuel, vsTarget,
         strawMult, strawExport, strawTarget,
         icVeinMult, icExport, icTarget,
         vein3xExport, vein3xTarget,
+        vmUnlocked, hasGoldenVm, vmMorphCh, useVeinmorpher, veinCardMult,
       },
     };
   }
 
-  function calcOfflineVeinsSummary(profile) {
+  function calcOfflineVeinsSummary(profile, opts = {}) {
     // Maximized Offline Stone Vein rate (0.85x) — benchmark for 1t/hr Infernal Veins!
     // Assumes Veinseeker & Void Drone are equipped & fueled (if owned, even if unequipped at export),
     // plus standard vein farming items (Strawberries, Ice Cream, 3x Vein buff), choosing Void only if it beats Native.
     const owned = profile.arr('drones_suit_owned_array');
     const vsOwned = (owned[6] || 0) >= 1;
+    const veinCardMult = Math.max(1, Number(opts.veinCardMult || 1));
     const voidInfo = getEffectiveVoidPortalStats(profile);
     const stone = calcBestVeinFloors(profile, 0, {
       mode: 'Offline',
@@ -2198,6 +2213,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       useStrawberries: true,
       useIceCream: true,
       use3xVeinBuff: true,
+      veinCardMult,
     });
     const best = stone?.topFloors?.[0] || null;
     const offlinePerHr = best ? best.bestPerHr : 0;
@@ -2212,6 +2228,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             useStrawberries: true,
             useIceCream: true,
             use3xVeinBuff: true,
+            veinCardMult,
           })
         : null;
     const neonOfflinePerHr = neon?.topFloors?.[0]?.bestPerHr || 0;
@@ -4197,6 +4214,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const defCardMult = profile.meta.obeliskLevel >= 35 ? 4 : profile.meta.obeliskLevel >= 20 ? 2 : 1;
     const oreCardMult = Math.max(1, Number(derived.oreCardMult || defCardMult));
     const barCardMult = Math.max(1, Number(derived.barCardMult || defCardMult));
+    const veinCardMult = Math.max(1, Number(derived.veinCardMult || defCardMult));
+    const vmUnlocked = (profile.arr('skill_tree_nodes_array')[33] || 0) >= 1;
 
     // Discord Consensus Tribute Priority Order (#ob62-63 Pikmin & DerSucher pins)
     const TRIBUTE_PRIORITY_ORDER = [
@@ -4265,15 +4284,17 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           const vObj = veins.find((v) => normV(v.name) === targetV);
           if (vObj) {
             const vRes = calcBestVeinFloors(profile, vObj.index, {
-              mode: 'Offline',
+              mode: 'Online',
               veinseekerFueled: vsOwned,
               useStrawberries: true,
               useIceCream: true,
               use3xVeinBuff: true,
+              useVeinmorpher: vmUnlocked,
+              veinCardMult,
             });
             const bestV = vRes?.topFloors?.[0];
             rateHr = bestV ? bestV.bestPerHr : 0;
-            note = `F${bestV?.floor || '?'} · VS${vsOwned ? '✓' : '✗'}`;
+            note = `F${bestV?.floor || '?'} · VS${vsOwned ? '✓' : '✗'}${vmUnlocked ? ' · VM' : ''} · ${veinCardMult}x Card`;
           }
         } else {
           // Check Star first, then Fish
@@ -5799,10 +5820,12 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       simGoldenTrans: null, // null = auto from save (Plat Statue of Ignition)
       oreCardMult: savedPrefs.oreCardMult ?? 4,
       barCardMult: savedPrefs.barCardMult ?? 4,
+      veinCardMult: savedPrefs.veinCardMult ?? 4,
       veinseekerFueled: false,
       useStrawberries: false,
       useIceCream: false,
       use3xVeinBuff: false,
+      useVeinmorpher: false,
     },
     fishOpts: {
       assumeAnglerFueled: true,
@@ -5896,6 +5919,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       floorModeOpt: state.floorOpts.mode,
       oreCardMult: state.floorOpts.oreCardMult,
       barCardMult: state.floorOpts.barCardMult,
+      veinCardMult: state.floorOpts.veinCardMult,
       cherryFounder: state.gemOpts.cherryFounder,
       droneIncludeSave: state.calcOpts.droneIncludeSave,
       droneDepletionFloor: state.calcOpts.droneDepletionFloor,
@@ -5926,7 +5950,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       cardMult: state.starOpts.cardMult,
       floorsPerMin: state.starOpts.floorsPerMin,
     });
-    const veinSum = CALC.calcOfflineVeinsSummary(p);
+    const veinSum = CALC.calcOfflineVeinsSummary(p, { veinCardMult: state.floorOpts.veinCardMult });
     const fishCalc = CALC.calcFishingAnalysis(p, state.fishOpts);
     state.derived = { gemCalc, starCalc, veinSum, fishCalc };
     return state.derived;
@@ -6014,6 +6038,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     state.floorOpts.useStrawberries = (itUp[7] || 0) > 0;
     state.floorOpts.useIceCream = (itUp[19] || 0) > 0;
     state.floorOpts.use3xVeinBuff = (lbUp[1] || 0) > 0;
+    state.floorOpts.useVeinmorpher = false;
     state.fishOpts.targetDock = null;
     state.fishOpts.enhOverrides = {};
     state.fishOpts.upgOverrides = {};
@@ -7037,9 +7062,17 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                 <option value="Spooning" ${state.floorOpts.mode === 'Spooning' ? 'selected' : ''}>Spooning (1.25x)</option>
               </select>
             </div>
+            <div class="field">
+              <label>Vein Card Multi ${tip('Your Vein Card multiplier for the target vein (not in EXPORTSTATS JSON): None 1x · Base 1.5x · Gilded 2x · Polychrome 4x+ · Infernal 8x+. Also powers Tribute Bottleneck vein ETAs and the top Veins/hr KPI.')}</label>
+              <input type="number" id="inpVeinCardMult" value="${state.floorOpts.veinCardMult}" min="1" max="100" step="0.5" style="width:92px" />
+            </div>
             <label class="manual-check-label${modCls(state.floorOpts.veinseekerFueled, vm.vsExportFuel)}" title="Export: ${vm.vsExportFuel ? 'Fueled' : 'Off'}">
-              <input type="checkbox" id="chkFlVs" ${state.floorOpts.veinseekerFueled ? 'checked' : ''} />
+              <input type="checkbox" id="chkFlVs" ${state.floorOpts.veinseekerFueled ? 'checked' : ''} ${!vm.vsOwned ? 'disabled' : ''} />
               ${ico('veinseeker')} Veinseeker Fueled (Gr.${vm.vsGrade}: ${vm.vsSpawnFactor.toFixed(2)}x Spawn, ${vm.vsGoldFactor.toFixed(2)}x Gold Vein)${modDot(state.floorOpts.veinseekerFueled, vm.vsExportFuel)}
+            </label>
+            <label class="manual-check-label${modCls(state.floorOpts.useVeinmorpher, false)}" title="${vm.vmUnlocked ? `Simulate firing ${vm.hasGoldenVm ? 'Golden ' : ''}Veinmorpher Bomb (${Math.round(vm.vmMorphCh * 100)}% morph &amp; gold chance)` : 'Unlock via Skill Tree: Y\'all Got Any More Of Them Veins?'}">
+              <input type="checkbox" id="chkFlVm" ${state.floorOpts.useVeinmorpher ? 'checked' : ''} ${!vm.vmUnlocked ? 'disabled' : ''} />
+              ${ico('buff_bomb')} ${vm.hasGoldenVm ? 'Golden ' : ''}Auto-Veinmorpher (${Math.round(vm.vmMorphCh * 100)}% Morph)${modDot(state.floorOpts.useVeinmorpher, false)}
             </label>
             <label class="manual-check-label${modCls(state.floorOpts.useStrawberries, vm.strawExport)}" title="Export: ${vm.strawExport ? 'Active' : 'Off'}">
               <input type="checkbox" id="chkFlStraw" ${state.floorOpts.useStrawberries ? 'checked' : ''} />
@@ -7072,7 +7105,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           <div class="stat-box">
             <div class="lbl">Est. Veins / Hour (${res?.mode || 'Online'})</div>
             <div class="val num" style="color:var(--cyan)">${best ? fmtNum(best.bestPerHr) : '—'}</div>
-            <div class="sub">2x Research: ${p.num('vein_2x_spawn_array') >= state.selectedVeinIdx ? 'Unlocked ✓' : 'Not yet'}</div>
+            <div class="sub">2x Research: ${p.num('vein_2x_spawn_array') >= state.selectedVeinIdx ? 'Unlocked ✓' : 'Not yet'}${vm ? ` · ${vm.veinCardMult}x Card${vm.useVeinmorpher ? ` · VM ${Math.round(vm.vmMorphCh * 100)}%` : ''}` : ''}</div>
           </div>
           <div class="stat-box">
             <div class="lbl">Effective Vein Multipliers</div>
@@ -7468,6 +7501,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       state.floorOpts.useStrawberries = (itUp[7] || 0) > 0;
       state.floorOpts.useIceCream = (itUp[19] || 0) > 0;
       state.floorOpts.use3xVeinBuff = (lbUp[1] || 0) > 0;
+      state.floorOpts.useVeinmorpher = false;
       renderBestFloorTab();
     });
     if ($('btnVeinMaxBuffs')) $('btnVeinMaxBuffs').addEventListener('click', () => {
@@ -7475,6 +7509,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       state.floorOpts.useStrawberries = true;
       state.floorOpts.useIceCream = true;
       state.floorOpts.use3xVeinBuff = true;
+      state.floorOpts.useVeinmorpher = (p.arr('skill_tree_nodes_array')[33] || 0) >= 1;
       renderBestFloorTab();
     });
     if ($('chkFlChain')) $('chkFlChain').addEventListener('change', (e) => { state.floorOpts.chainFueled = e.target.checked; renderBestFloorTab(); });
@@ -7494,6 +7529,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('chkFlEye')) $('chkFlEye').addEventListener('change', (e) => { state.floorOpts.useEyeOfNewt = e.target.checked; renderBestFloorTab(); });
     if ($('chkFl2xOre')) $('chkFl2xOre').addEventListener('change', (e) => { state.floorOpts.use2xOreBuff = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlVs')) $('chkFlVs').addEventListener('change', (e) => { state.floorOpts.veinseekerFueled = e.target.checked; renderBestFloorTab(); });
+    if ($('chkFlVm')) $('chkFlVm').addEventListener('change', (e) => { state.floorOpts.useVeinmorpher = e.target.checked; renderBestFloorTab(); });
+    if ($('inpVeinCardMult')) $('inpVeinCardMult').addEventListener('change', (e) => { state.floorOpts.veinCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderHeaderAndKpis(); renderBestFloorTab(); });
     if ($('chkFlStraw')) $('chkFlStraw').addEventListener('change', (e) => { state.floorOpts.useStrawberries = e.target.checked; renderBestFloorTab(); });
     if ($('chkFlIc')) $('chkFlIc').addEventListener('change', (e) => { state.floorOpts.useIceCream = e.target.checked; renderBestFloorTab(); });
     if ($('chkFl3xVein')) $('chkFl3xVein').addEventListener('change', (e) => { state.floorOpts.use3xVeinBuff = e.target.checked; renderBestFloorTab(); });
@@ -7886,6 +7923,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         fishCalc: f,
         oreCardMult: state.floorOpts.oreCardMult,
         barCardMult: state.floorOpts.barCardMult,
+        veinCardMult: state.floorOpts.veinCardMult,
       })
         .sort((a, b) => a.priorityRank - b.priorityRank)
         .slice(0, 5);
@@ -8083,6 +8121,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         <div class="field">
           <label>Bar Card Multi ${tip('Bar Card multiplier used for Tribute Bar ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Ore Floor.')}</label>
           <input type="number" id="inpTribBarCard" value="${state.floorOpts.barCardMult}" min="1" max="100" step="0.5" style="width:90px" />
+        </div>
+        <div class="field">
+          <label>Vein Card Multi ${tip('Vein Card multiplier used for Tribute Vein ETAs (Base 1.5x · Gilded 2x · Poly 4x+ · Infernal 8x+). Synced with Best Vein Floor.')}</label>
+          <input type="number" id="inpTribVeinCard" value="${state.floorOpts.veinCardMult}" min="1" max="100" step="0.5" style="width:90px" />
         </div>`);
     } else if (subView === 'fish') {
       controlsTag = '✏️ Manual Inputs — All 44 Fish Catch Rate Setup';
@@ -8235,6 +8277,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('chk3xTick')) $('chk3xTick').addEventListener('change', (e) => { state.fishOpts.use3xTickBuff = e.target.checked; renderFishingTab(); });
     if ($('inpTribOreCard')) $('inpTribOreCard').addEventListener('change', (e) => { state.floorOpts.oreCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderFishingTab(); });
     if ($('inpTribBarCard')) $('inpTribBarCard').addEventListener('change', (e) => { state.floorOpts.barCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderFishingTab(); });
+    if ($('inpTribVeinCard')) $('inpTribVeinCard').addEventListener('change', (e) => { state.floorOpts.veinCardMult = Math.max(1, Number(e.target.value) || 1); persistPrefs(); renderHeaderAndKpis(); renderFishingTab(); });
     if ($('inpFishPoly')) $('inpFishPoly').addEventListener('change', (e) => { state.fishOpts.polyCardMulti = Number(e.target.value) || 4; persistPrefs(); renderFishingTab(); });
     if ($('inpSushiPoly')) $('inpSushiPoly').addEventListener('change', (e) => { state.fishOpts.polyCardMulti = Number(e.target.value) || 4; persistPrefs(); renderFishingTab(); });
     if ($('inpSushiT1N')) $('inpSushiT1N').addEventListener('change', (e) => { state.fishOpts.t1Notices = Math.max(0, Number(e.target.value) || 0); persistPrefs(); renderFishingTab(); });
@@ -9711,6 +9754,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             mode: r.manualPrefs.floorModeOpt ?? state.floorOpts.mode,
             oreCardMult: r.manualPrefs.oreCardMult ?? state.floorOpts.oreCardMult,
             barCardMult: r.manualPrefs.barCardMult ?? state.floorOpts.barCardMult,
+            veinCardMult: r.manualPrefs.veinCardMult ?? state.floorOpts.veinCardMult,
           });
           Object.assign(state.gemOpts, {
             freebieUptime: r.manualPrefs.freebieUptime ?? state.gemOpts.freebieUptime,
