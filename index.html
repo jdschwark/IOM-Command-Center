@@ -4025,6 +4025,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const curOb = profile.meta.obeliskLevel;
     const targetOb = Math.max(1, opts.targetOb !== undefined ? opts.targetOb : curOb + 1);
     const whatIfDmgMult = Math.max(0.01, opts.whatIfDmgMult || 1);
+    const includeObPush = Boolean(opts.includeObPush);
 
     const armorMult = clamp(profile.num('obelisk_armor_reduction', 1), 0.05, 1);
     const rawStats = calcObeliskStats(targetOb);
@@ -4035,7 +4036,6 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       armorRed: 1 - armorMult,
       hp: rawStats.baseHealth,
     };
-    const baseDmg = profile.num('pickaxe_damage', 1) * whatIfDmgMult;
 
     const critCh = clamp(profile.num('pickaxe_crit_chance', 0) / 100, 0, 1);
     const critDmg = Math.max(1, profile.num('pickaxe_crit_damage', 1));
@@ -4057,17 +4057,22 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         )
       );
 
+    const atkSpd = Math.max(0.5, profile.num('pickaxe_attack_speed_per_second', 1));
+    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
+    const fightDurSec = 30 + profile.num('obelisk_timer_add', 0);
+    const cooldownRealSec = (1200 * clamp(profile.num('obelisk_cooldown_multi', 1), 0.05, 1)) / gs;
+    const hitsPerFight = atkSpd * fightDurSec;
+
+    const potential = calcObeliskPotential(profile, targetOb, stats.armor, stats.hp, avgCritMult, hitsPerFight, opts);
+    const pushMultApplied = includeObPush ? potential.readyPushMult : 1;
+    const totalDmgMult = whatIfDmgMult * pushMultApplied;
+    const baseDmg = profile.num('pickaxe_damage', 1) * totalDmgMult;
+
     // Armor applies BEFORE crits! If baseDmg <= armor, 0 damage dealt.
     const postArmorBase = Math.max(0, baseDmg - stats.armor);
     const canBreakArmor = baseDmg > stats.armor;
     const avgDmgPerHit = postArmorBase * avgCritMult;
 
-    const atkSpd = Math.max(0.5, profile.num('pickaxe_attack_speed_per_second', 1));
-    const gs = Math.max(0.1, profile.num('game_speed_multi', 1));
-    const fightDurSec = 30 + profile.num('obelisk_timer_add', 0);
-    const cooldownRealSec = (1200 * clamp(profile.num('obelisk_cooldown_multi', 1), 0.05, 1)) / gs;
-
-    const hitsPerFight = atkSpd * fightDurSec;
     const dmgPerFight = avgDmgPerHit * hitsPerFight;
     const hitsToKill = avgDmgPerHit > 0 ? Math.ceil(stats.hp / avgDmgPerHit) : Infinity;
     const fightsNeeded = dmgPerFight > 0 ? Math.ceil(stats.hp / dmgPerFight) : Infinity;
@@ -4075,16 +4080,18 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       ? (fightsNeeded * fightDurSec) / gs + Math.max(0, fightsNeeded - 1) * cooldownRealSec
       : Infinity;
 
-    // Damage multiplier needed to break armor & 1-fight clear
+    // Additional damage multiplier needed on top of current simulation (Push × What-If)
     const multForArmor = baseDmg > 0 ? (stats.armor / baseDmg) * 1.01 : Infinity;
     const neededPostArmorFor1Fight = stats.hp / Math.max(1, hitsPerFight * avgCritMult);
     const neededBaseFor1Fight = stats.armor + neededPostArmorFor1Fight;
     const multFor1Fight = baseDmg > 0 ? neededBaseFor1Fight / baseDmg : Infinity;
-    const potential = calcObeliskPotential(profile, targetOb, stats.armor, stats.hp, avgCritMult, hitsPerFight, opts);
 
     return {
       targetOb,
       whatIfDmgMult,
+      includeObPush,
+      pushMultApplied,
+      totalDmgMult,
       stats,
       baseDmg,
       canBreakArmor,
@@ -5350,6 +5357,19 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           barWith > barWithout * 2.5 && veinWith > veinWithout * 5,
           `barRatio=${(barWith / Math.max(1, barWithout)).toFixed(2)}, veinRatio=${(veinWith / Math.max(1, veinWithout)).toFixed(2)}`
         );
+
+        // Obelisk Fight Simulator Ready-Now Push stacking multiplicatively with What-If Damage Multi
+        const obRaw = calcObeliskFight(p, { targetOb: 66, includeObPush: false, whatIfDmgMult: 1 });
+        const obPushStack = calcObeliskFight(p, { targetOb: 66, includeObPush: true, whatIfDmgMult: 2.5 });
+        const expStackMult = obRaw.potential.readyPushMult * 2.5;
+        assert(
+          'Obelisk Fight Simulator stacks Include Ready-Now Push multiplicatively with What-If Damage Multi',
+          obRaw.pushMultApplied === 1 &&
+            Math.abs(obPushStack.totalDmgMult - expStackMult) < 1e-6 &&
+            Math.abs(obPushStack.baseDmg - obRaw.baseDmg * expStackMult) / Math.max(1, obRaw.baseDmg * expStackMult) < 1e-6 &&
+            obPushStack.canBreakArmor,
+          `raw=${obRaw.baseDmg.toExponential(2)}, push2.5x=${obPushStack.baseDmg.toExponential(2)}, totalMult=${obPushStack.totalDmgMult.toFixed(2)}`
+        );
       }
     }
 
@@ -6160,6 +6180,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       subView: 'obelisk',
       targetOb: null,
       whatIfDmgMult: 1,
+      includeObPush: true,
       targetSkillId: null,
       relicChests: null,
       divineChests: savedPrefs.divineChests ?? 0,
@@ -6356,6 +6377,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     state.gemOpts.cherryD20Charges = null;
     state.calcOpts.targetOb = null;
     state.calcOpts.whatIfDmgMult = 1;
+    state.calcOpts.includeObPush = true;
     state.calcOpts.targetSkillId = null;
     state.calcOpts.relicChests = null;
     state.calcOpts.divineCap = null;
@@ -9391,16 +9413,47 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     if (state.auditSubTab === 'obelisk') {
       const targetOb = state.calcOpts.targetOb ?? p.meta.obeliskLevel + 1;
+      const whatIfMult = state.calcOpts.whatIfDmgMult || 1;
+      const includeObPush = Boolean(state.calcOpts.includeObPush);
       const f = CALC.calcObeliskFight(p, {
         targetOb,
-        whatIfDmgMult: state.calcOpts.whatIfDmgMult || 1,
+        whatIfDmgMult: whatIfMult,
+        includeObPush,
         currentContracts: state.calcOpts.currentContracts,
       });
       const pot = f.potential;
       const futureRows = [];
       for (let ob = Math.max(1, p.meta.obeliskLevel + 1); ob <= Math.min(85, p.meta.obeliskLevel + 8); ob++) {
-        futureRows.push(CALC.calcObeliskFight(p, { targetOb: ob, whatIfDmgMult: state.calcOpts.whatIfDmgMult || 1 }));
+        futureRows.push(CALC.calcObeliskFight(p, {
+          targetOb: ob,
+          whatIfDmgMult: whatIfMult,
+          includeObPush,
+          currentContracts: state.calcOpts.currentContracts,
+        }));
       }
+      const hasPushApplied = f.includeObPush && f.pushMultApplied > 1.01;
+      const simMultLabel =
+        hasPushApplied && whatIfMult !== 1
+          ? `Ready Push ${fmtNum(f.pushMultApplied)}x × ${whatIfMult}x What-If = ${fmtNum(f.totalDmgMult)}x`
+          : hasPushApplied
+          ? `Ready Push ${fmtNum(f.pushMultApplied)}x`
+          : whatIfMult !== 1
+          ? `${whatIfMult}x What-If Damage`
+          : 'Current Export Stats';
+      const topBadgeCls =
+        pot.verdict === 'ready' || (f.canBreakArmor && whatIfMult !== 1)
+          ? 'badge-done'
+          : pot.verdict === 'beatable_push'
+          ? 'badge-high'
+          : 'badge-critical';
+      const topBadgeTxt =
+        pot.verdict === 'ready'
+          ? 'CAN PIERCE NOW ✓'
+          : pot.verdict === 'beatable_push'
+          ? `THEORETICALLY BEATABLE W/ PUSH (${fmtNum(pot.readyPushMult)}x) ✓`
+          : f.canBreakArmor
+          ? `SIM BREAKS ARMOR (${fmtNum(f.totalDmgMult)}x) ✓`
+          : `SHORT ${fmtNum(pot.potentialGapMult)}x AFTER PUSH`;
       toolHtml = `
         <div class="sub-card">
           <div class="card-header" style="margin-bottom:10px">
@@ -9408,33 +9461,28 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
               <h3 class="card-title">${ico('obelisk')} Obelisk Fight &amp; What-If Damage Simulator</h3>
               <p class="card-sub">Exact Armor-before-Crit math with nested Crit × Super × Ultra × Omega + Potential Push &amp; 8-Obelisk Forecast</p>
             </div>
-            <span class="badge ${pot.verdict === 'ready' ? 'badge-done' : pot.verdict === 'beatable_push' ? 'badge-high' : 'badge-critical'}">
-              ${
-                pot.verdict === 'ready'
-                  ? 'CAN PIERCE NOW ✓'
-                  : pot.verdict === 'beatable_push'
-                  ? `THEORETICALLY BEATABLE W/ PUSH (${fmtNum(pot.readyPushMult)}x) ✓`
-                  : `SHORT ${fmtNum(pot.potentialGapMult)}x AFTER PUSH`
-              }
-            </span>
+            <span class="badge ${topBadgeCls}">${topBadgeTxt}</span>
           </div>
           <div class="manual-panel">
             <div class="manual-panel-head">
               <span class="manual-tag">✏️ Manual Inputs — Obelisk Fight &amp; What-If Damage</span>
-              <span class="manual-hint">Pick any target Obelisk and simulate hypothetical pickaxe damage multipliers (Armor applies before Crits).</span>
+              <span class="manual-hint">Check Ready-Now Push to include unmaxed Damage Contracts &amp; unpopped items, then stack any What-If multiplier on top.</span>
             </div>
             <div class="manual-fields">
               <div class="field">
                 <label>Target Obelisk (Current: Ob ${p.meta.obeliskLevel})</label>
                 <input type="number" id="inpCalcOb" value="${f.targetOb}" min="1" max="100" step="1" style="width:115px" />
               </div>
+              <label class="manual-check-label" title="Applies all unmaxed Pickaxe Damage Contracts &amp; unpopped Hamburger / Primal Meat / Rock Cake multiplicatively BEFORE What-If Damage Multi." style="align-self:flex-end">
+                <input type="checkbox" id="chkCalcObPush" ${includeObPush && pot.readyPushMult > 1.01 ? 'checked' : ''} ${pot.readyPushMult <= 1.01 ? 'disabled' : ''} />
+                <span>⚡ Include Ready-Now Push ${pot.readyPushMult > 1.01 ? `(${fmtNum(pot.readyPushMult)}x)` : '(Maxed)'}</span>
+              </label>
               <div class="field">
                 <label>What-If Damage Multi (×)</label>
                 <input type="number" id="inpCalcDmgMult" value="${state.calcOpts.whatIfDmgMult}" min="0.1" max="1e9" step="0.5" style="width:120px" />
               </div>
               <div style="display:flex;gap:6px;align-items:flex-end;padding-bottom:2px;flex-wrap:wrap">
-                ${[1, 2, 5, 10, 100].map((m) => `<button class="btn btn-ghost btn-sm" data-dmg-preset="${m}">${m}x</button>`).join('')}
-                ${pot.readyPushMult > 1.01 ? `<button class="btn btn-sm badge-manual-action" data-dmg-preset="${Number(pot.readyPushMult.toFixed(2))}" title="Apply all unmaxed Damage Contracts &amp; unpopped Hamburger/Primal Meat">⚡ Potential Push (${fmtNum(pot.readyPushMult)}x)</button>` : ''}
+                ${[1, 1.5, 2, 5, 10, 100].map((m) => `<button class="btn ${whatIfMult === m ? 'btn-primary' : 'btn-ghost'} btn-sm" data-dmg-preset="${m}">${m}x</button>`).join('')}
               </div>
             </div>
           </div>
@@ -9442,8 +9490,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           <div class="stat-grid">
             <div class="stat-box" style="border-color:${f.canBreakArmor ? 'rgba(52,211,153,0.45)' : 'rgba(248,113,113,0.45)'}">
               <div class="lbl">Armor Check (Ob ${f.targetOb})</div>
-              <div class="val" style="color:${f.canBreakArmor ? 'var(--emerald)' : 'var(--crimson)'}">${f.canBreakArmor ? 'Armor Broken ✓' : `Need ${fmtNum(f.multForArmor)}x Dmg`}</div>
-              <div class="sub">Base Dmg ${fmtNum(f.baseDmg)} vs Armor ${fmtNum(f.stats.armor)} (${fmtPct(f.stats.armorRed * 100, 0)} red.)</div>
+              <div class="val" style="color:${f.canBreakArmor ? 'var(--emerald)' : 'var(--crimson)'}">${f.canBreakArmor ? 'Armor Broken ✓' : `Need ${fmtNum(f.multForArmor)}x More`}</div>
+              <div class="sub">Base Dmg ${fmtNum(f.baseDmg)}${f.totalDmgMult > 1.001 || f.totalDmgMult < 0.999 ? ` (${fmtNum(f.totalDmgMult)}x)` : ''} vs Armor ${fmtNum(f.stats.armor)} (${fmtPct(f.stats.armorRed * 100, 0)} red.)</div>
             </div>
             <div class="stat-box">
               <div class="lbl">Avg Damage / Hit</div>
@@ -9458,7 +9506,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <div class="stat-box">
               <div class="lbl">Est. Real Time (incl. Cooldown)</div>
               <div class="val num" style="color:var(--purple)">${Number.isFinite(f.totalRealSec) ? fmtDuration(f.totalRealSec / 3600) : '—'}</div>
-              <div class="sub">Cooldown: ${fmtDuration(f.cooldownRealSec / 3600)} · 1-Fight needs ${fmtNum(f.multFor1Fight)}x</div>
+              <div class="sub">Cooldown: ${fmtDuration(f.cooldownRealSec / 3600)} · 1-Fight needs ${fmtNum(f.multFor1Fight)}x more</div>
             </div>
           </div>
 
@@ -9494,7 +9542,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
               : ''
           }
 
-          <h4>📈 Next 8 Obelisks Forecast ${state.calcOpts.whatIfDmgMult !== 1 ? `(at ${state.calcOpts.whatIfDmgMult}x What-If Damage)` : '(Current Stats)'}</h4>
+          <h4>📈 Next 8 Obelisks Forecast (${simMultLabel})</h4>
           <div class="table-wrap">
             <table>
               <thead><tr><th>Obelisk</th><th class="num">Armor</th><th class="num">HP</th><th>Armor Check</th><th class="num">Fights</th><th class="num">Total Time</th><th class="num">Dmg × for 1-Fight</th></tr></thead>
@@ -10119,6 +10167,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     );
     if ($('inpCalcOb')) $('inpCalcOb').addEventListener('change', (e) => { state.calcOpts.targetOb = Math.max(1, Math.min(100, Number(e.target.value) || 1)); renderAuditTab(); });
     if ($('inpCalcOb')) $('inpCalcOb').addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.calcOpts.targetOb = Math.max(1, Math.min(100, Number(e.target.value) || 1)); renderAuditTab(); } });
+    if ($('chkCalcObPush')) $('chkCalcObPush').addEventListener('change', (e) => { state.calcOpts.includeObPush = e.target.checked; renderAuditTab(); });
     if ($('inpCalcDmgMult')) $('inpCalcDmgMult').addEventListener('change', (e) => { state.calcOpts.whatIfDmgMult = Math.max(0.01, Number(e.target.value) || 1); renderAuditTab(); });
     $('panel-audit').querySelectorAll('[data-dmg-preset]').forEach((b) =>
       b.addEventListener('click', () => { state.calcOpts.whatIfDmgMult = Number(b.dataset.dmgPreset); renderAuditTab(); })
