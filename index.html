@@ -2484,12 +2484,57 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       });
     }
 
-    results.sort((a, b) => b.bestPerHr - a.bestPerHr);
+    const isRateTie = (a, b) => Math.abs(a - b) / Math.max(1, a, b) < 1e-4;
+    results.sort((a, b) => {
+      if (!isRateTie(a.bestPerHr, b.bestPerHr)) return b.bestPerHr - a.bestPerHr;
+      // Tie-breaker for identical Veins/hr: prefer fewest ore/floor debuffs, better ore multis, then lowest floor (lowest HP)
+      if (a.notes.length !== b.notes.length) return a.notes.length - b.notes.length;
+      const oreQualA = (a.rainbowMultiMod || 1) * (a.goldenOreMultiMod || 1) * (a.goldenFloorCap !== null ? a.goldenFloorCap : 1);
+      const oreQualB = (b.rainbowMultiMod || 1) * (b.goldenOreMultiMod || 1) * (b.goldenFloorCap !== null ? b.goldenFloorCap : 1);
+      if (Math.abs(oreQualB - oreQualA) > 1e-6) return oreQualB - oreQualA;
+      return a.floor - b.floor;
+    });
+
+    // Assign true competition ranks (1, 1, 1, 1, 5, 5...) and vs-next-slower-tier %
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      if (i > 0 && isRateTie(r.bestPerHr, results[i - 1].bestPerHr)) {
+        r.rank = results[i - 1].rank;
+      } else {
+        r.rank = i + 1;
+      }
+      const nextSlower = results.slice(i + 1).find((x) => !isRateTie(x.bestPerHr, r.bestPerHr) && x.bestPerHr > 0);
+      r.vsNextTierPct = nextSlower ? ((r.bestPerHr / nextSlower.bestPerHr) - 1) * 100 : null;
+    }
+    const rankCounts = {};
+    for (const r of results) rankCounts[r.rank] = (rankCounts[r.rank] || 0) + 1;
+    for (const r of results) r.isTied = rankCounts[r.rank] > 1;
+
     const best = results[0] || null;
+    const tiedBestFloors = best
+      ? results.filter((r) => r.rank === 1).map((r) => r.floor).sort((a, b) => a - b)
+      : [];
+    const fmtFloorRanges = (nums) => {
+      if (!nums.length) return '—';
+      if (nums.length === 1) return `Floor ${nums[0]}`;
+      const ranges = [];
+      let s = nums[0], e = nums[0];
+      for (let i = 1; i < nums.length; i++) {
+        if (nums[i] === e + 1) e = nums[i];
+        else { ranges.push(s === e ? `${s}` : `${s}–${e}`); s = e = nums[i]; }
+      }
+      ranges.push(s === e ? `${s}` : `${s}–${e}`);
+      return `Floors ${ranges.join(', ')}`;
+    };
+    const tiedBestLabel = fmtFloorRanges(tiedBestFloors);
+    const sliceLen = Math.min(10, Math.max(6, tiedBestFloors.length + 2));
+
     return {
       vein,
       recommendVoid: best ? best.useVoid : false,
-      topFloors: results.slice(0, 6),
+      tiedBestFloors,
+      tiedBestLabel,
+      topFloors: results.slice(0, sliceLen),
       mode,
       adj: { veinSpawnMulti, veinIncomeMulti, gVeinCh, gVeinMu },
       meta: {
@@ -5443,6 +5488,21 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             pDirty.warnings.every((w) => !w.title.includes('Modified Floor')),
           `gemsDirty=${gDirty.maxGemsPerDay.toFixed(1)} vs ${g.maxGemsPerDay.toFixed(1)}, starsDirty=${stDirty.userStarPerHr.toFixed(1)} vs ${st.userStarPerHr.toFixed(1)}`
         );
+
+        // Best Vein Floor tie detection & cleanest-modifier tie-breaker (Neon Veins: F99-102 4-way tie, F99/F100 ahead of F101/F102)
+        const neonRes = calcBestVeinFloors(p, 15, { mode: 'Online' });
+        assert(
+          'Best Vein Floor detects Neon F99-102 4-way tie & ranks cleaner side-ore floors first',
+          neonRes.tiedBestLabel === 'Floors 99–102' &&
+            neonRes.tiedBestFloors.length === 4 &&
+            neonRes.topFloors[0].floor === 99 &&
+            neonRes.topFloors[1].floor === 100 &&
+            neonRes.topFloors[0].rank === 1 &&
+            neonRes.topFloors[3].rank === 1 &&
+            neonRes.topFloors[4].rank === 5 &&
+            neonRes.topFloors[0].vsNextTierPct > 30,
+          `label=${neonRes.tiedBestLabel}, top4=${neonRes.topFloors.slice(0, 4).map((x) => x.floor).join(',')}, vsNext=${neonRes.topFloors[0]?.vsNextTierPct?.toFixed(1)}%`
+        );
       }
       if (key === 'endgame_w4') {
         assert(
@@ -7573,12 +7633,20 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         </div>`
         : '';
 
+      const tieCount = res?.tiedBestFloors?.length || 0;
+      const fmtBonusOres = (r) => {
+        const parts = [];
+        if (r.oreA && r.shareA > 0) parts.push(`${spr('ore', r.oreA.name, 'iom-icon-sm')}${Math.round(r.shareA * 100)}% ${esc(r.oreA.name)}`);
+        if (r.oreB && r.shareB > 0) parts.push(`${spr('ore', r.oreB.name, 'iom-icon-sm')}${Math.round(r.shareB * 100)}% ${esc(r.oreB.name)}`);
+        return parts.join(' <span class="muted">·</span> ') || '—';
+      };
+
       resultHtml = `
         <div class="stat-grid">
           <div class="stat-box">
             <div class="lbl">Best Floor for ${spr('vein', res?.vein?.name, 'iom-icon-sm')} ${esc(res?.vein?.name || '')}</div>
-            <div class="val num" style="color:var(--gold)">${best ? `Floor ${best.floor}` : '—'}</div>
-            <div class="sub">Native: Floors ${res?.vein?.firstFloor}–${res?.vein?.lastFloor}</div>
+            <div class="val num" style="color:var(--gold)">${best ? (tieCount > 1 ? esc(res.tiedBestLabel) : `Floor ${best.floor}`) : '—'}</div>
+            <div class="sub">${tieCount > 1 ? `${tieCount}-way tie · ` : ''}Native: Floors ${res?.vein?.firstFloor}–${res?.vein?.lastFloor}</div>
           </div>
           <div class="stat-box">
             <div class="lbl">Should I Use Void Drone?</div>
@@ -7596,26 +7664,34 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <div class="sub">Spawn ${fmtNum(res?.adj?.veinSpawnMulti || 1)}x · Gold ${fmtPct((res?.adj?.gVeinCh || 0) * 100)} (${fmtNum(res?.adj?.gVeinMu || 1)}x)</div>
           </div>
         </div>
+        ${
+          tieCount > 1
+            ? `<div class="muted" style="font-size:12px;margin:0 0 8px 2px">💡 <strong>${esc(res.tiedBestLabel)}</strong> all give identical Veins/hr — tied floors are ordered by fewest side-ore debuffs first (pick whichever bonus ore you want!).</div>`
+            : ''
+        }
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Rank</th><th>Floor</th><th>World</th><th>Zone</th><th>Base Veins/hr</th><th>With Void /hr</th><th>vs #2</th><th>Modifiers</th></tr>
+              <tr><th>Rank</th><th>Floor</th><th>Bonus Ores</th><th>Zone</th><th>Base Veins/hr</th><th>With Void /hr</th><th>vs Next Tier</th><th>Modifiers</th></tr>
             </thead>
             <tbody>
               ${(res?.topFloors || [])
-                .map((r, i) => {
-                  const next = res.topFloors[i + 1];
-                  const gain = next && next.bestPerHr > 0 ? ((r.bestPerHr / next.bestPerHr) - 1) * 100 : null;
-                  const medal = ['🥇', '🥈', '🥉', '#4', '#5', '#6'][i];
+                .map((r) => {
+                  const rankLbl =
+                    r.rank === 1 && r.isTied
+                      ? '<span class="badge badge-high">🥇 TIE</span>'
+                      : r.isTied
+                      ? `<span class="badge badge-muted">#${r.rank} TIE</span>`
+                      : `<strong>${['🥇', '🥈', '🥉'][r.rank - 1] || `#${r.rank}`}</strong>`;
                   return `
-                  <tr class="${i === 0 ? 'row-highlight' : ''}">
-                    <td><strong>${medal}</strong></td>
-                    <td class="num"><strong>Floor ${r.floor}</strong></td>
-                    <td>W${r.world}</td>
+                  <tr class="${r.rank === 1 ? 'row-highlight' : ''}">
+                    <td>${rankLbl}</td>
+                    <td class="num"><strong>Floor ${r.floor}</strong> <span class="muted">W${r.world}</span></td>
+                    <td style="font-size:12px;white-space:nowrap">${fmtBonusOres(r)}</td>
                     <td>${r.isNative ? '<span class="badge badge-done">Native</span>' : '<span class="badge badge-purple">Void Portal</span>'}</td>
                     <td class="num">${fmtNum(r.basePerHr)}</td>
                     <td class="num" style="color:${r.useVoid ? 'var(--emerald)' : 'var(--text-dim)'}">${fmtNum(r.portalPerHr)}</td>
-                    <td class="num">${gain !== null ? `+${gain.toFixed(1)}%` : '—'}</td>
+                    <td class="num" style="color:${r.rank === 1 && r.vsNextTierPct ? 'var(--emerald)' : 'var(--text-dim)'}">${r.vsNextTierPct !== null ? `+${r.vsNextTierPct.toFixed(1)}%` : '—'}</td>
                     <td class="muted">${r.notes.length ? esc(r.notes.join('; ')) : 'Clean'}</td>
                   </tr>`;
                 })
