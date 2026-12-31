@@ -2457,8 +2457,12 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       const canPortal = fl >= vein.firstFloor; // Void portal can spawn veins from current or earlier zones
       if (!isNative && !canPortal) continue;
 
-      // Count how many veins up to this floor can be selected by a void portal
-      const veinsUpToFloor = window.IOM_DATA.veins.filter((v) => v.firstFloor <= fl).length;
+      // Exact Void Portal vein share: portals pull uniformly from Ore #1..oreIdx, and any ore in [vein.firstOre..vein.lastOre] rolls this vein!
+      const countA = info.oreAIdx >= vein.firstOre ? Math.min(info.oreAIdx, vein.lastOre) - vein.firstOre + 1 : 0;
+      const countB = info.oreBIdx >= vein.firstOre ? Math.min(info.oreBIdx, vein.lastOre) - vein.firstOre + 1 : 0;
+      const portalVeinShare =
+        (info.oreAIdx > 0 ? (info.shareA * countA) / info.oreAIdx : 0) +
+        (info.oreBIdx > 0 ? (info.shareB * countB) / info.oreBIdx : 0);
       const worldSpeedFactor = info.world === 3 ? (w3DebuffRemoved ? 1 : 0.7) : 1;
       const floorsPerHr = 2880 * gameSpeed * info.speedMultiMod * worldSpeedFactor;
       const rRatio = vpCh > 0 ? Math.min(info.portalMultiMod * vpCh, 1) / vpCh : 1;
@@ -2470,11 +2474,12 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         avgVeinVal *
         floorsPerHr *
         modeMult *
-        ((isNative ? 1 - rRatio * vpCh : 0) + (canPortal ? (rRatio * expectedPortalVal) / Math.max(1, veinsUpToFloor) : 0));
+        ((isNative ? 1 - rRatio * vpCh : 0) + (canPortal ? rRatio * expectedPortalVal * portalVeinShare : 0));
 
       results.push({
         ...info,
         isNative,
+        portalVeinShare,
         floorsPerHr,
         basePerHr,
         portalPerHr,
@@ -5547,19 +5552,20 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           `gemsDirty=${gDirty.maxGemsPerDay.toFixed(1)} vs ${g.maxGemsPerDay.toFixed(1)}, starsDirty=${stDirty.userStarPerHr.toFixed(1)} vs ${st.userStarPerHr.toFixed(1)}`
         );
 
-        // Best Vein Floor tie detection & cleanest-modifier tie-breaker (Neon Veins: F99-102 4-way tie, F99/F100 ahead of F101/F102)
+        // Best Vein Floor exact ore-pool Void Portal math: Neon Veins picks F102 > F101 > F100 > F99, while Stone Veins ties F1-8!
         const neonRes = calcBestVeinFloors(p, 15, { mode: 'Online' });
+        const stoneRes = calcBestVeinFloors(p, 0, { mode: 'Online' });
         assert(
-          'Best Vein Floor detects Neon F99-102 4-way tie & ranks cleaner side-ore floors first',
-          neonRes.tiedBestLabel === 'Floors 99–102' &&
-            neonRes.tiedBestFloors.length === 4 &&
-            neonRes.topFloors[0].floor === 99 &&
-            neonRes.topFloors[1].floor === 100 &&
-            neonRes.topFloors[0].rank === 1 &&
-            neonRes.topFloors[3].rank === 1 &&
-            neonRes.topFloors[4].rank === 5 &&
-            neonRes.topFloors[0].vsNextTierPct > 30,
-          `label=${neonRes.tiedBestLabel}, top4=${neonRes.topFloors.slice(0, 4).map((x) => x.floor).join(',')}, vsNext=${neonRes.topFloors[0]?.vsNextTierPct?.toFixed(1)}%`
+          'Best Vein Floor uses exact ore-pool Void Portal share (Neon F102 #1 > F101 > F100 > F99; Stone F1-8 tie)',
+          neonRes.topFloors[0].floor === 102 &&
+            neonRes.topFloors[1].floor === 101 &&
+            neonRes.topFloors[2].floor === 100 &&
+            neonRes.topFloors[3].floor === 99 &&
+            neonRes.topFloors[0].bestPerHr > neonRes.topFloors[1].bestPerHr &&
+            neonRes.topFloors[0].bestPerHr > neonRes.topFloors[3].bestPerHr * 1.45 &&
+            stoneRes.tiedBestLabel === 'Floors 1–8' &&
+            stoneRes.tiedBestFloors.length === 8,
+          `neonOrder=${neonRes.topFloors.slice(0, 4).map((x) => `F${x.floor}`).join('>')}, f102/f99=${(neonRes.topFloors[0].bestPerHr / neonRes.topFloors[3].bestPerHr).toFixed(2)}x, stone=${stoneRes.tiedBestLabel}`
         );
 
         // Per-bomb card selector independence & 2x Game Speed passive sustain check
