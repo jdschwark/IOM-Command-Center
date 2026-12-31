@@ -3791,7 +3791,13 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const autoGemBombPct = getAutoGemBombChancePct(profile);
     const gemBombCh = opts.gemsPerGemBomb && opts.gemsPerGemBomb > 0 ? opts.gemsPerGemBomb : autoGemBombPct / 100;
     const defaultBombCardMult = profile.meta.obeliskLevel >= 35 ? 3 : profile.meta.obeliskLevel >= 20 ? 2 : profile.meta.obeliskLevel >= 15 ? 1.5 : 1;
-    const bombCardMult = opts.bombCardMult && opts.bombCardMult > 0 ? opts.bombCardMult : defaultBombCardMult;
+    const sharedBombCard = opts.bombCardMult && opts.bombCardMult > 0 ? Math.min(3, opts.bombCardMult) : defaultBombCardMult;
+    const gemCardMult = opts.gemCardMult > 0 ? Math.min(3, opts.gemCardMult) : sharedBombCard;
+    const cherryCardMult = opts.cherryCardMult > 0 ? Math.min(3, opts.cherryCardMult) : sharedBombCard;
+    const battCardMult = opts.battCardMult > 0 ? Math.min(3, opts.battCardMult) : sharedBombCard;
+    const d20CardMult = opts.d20CardMult > 0 ? Math.min(3, opts.d20CardMult) : sharedBombCard;
+    const allBombCardsSame = gemCardMult === cherryCardMult && cherryCardMult === battCardMult && battCardMult === d20CardMult;
+    const bombCardMult = allBombCardsSame ? gemCardMult : Number(((gemCardMult + cherryCardMult + battCardMult + d20CardMult) / 4).toFixed(2));
 
     const suits = profile.arr('drones_suit_level_array');
     const owned = profile.arr('drones_suit_owned_array');
@@ -3842,10 +3848,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const cdBatt = 345 / (gs * bombRech);
     const cdD20 = 400 / (gs * bombRech);
 
-    const cherryBombsHr = ((effectiveBombMinsHr * 60) / cdCherry) * bombCardMult;
-    const gemBombsHr = ((effectiveBombMinsHr * 60) / cdGem) * bombCardMult;
-    const battBombsHr = ((effectiveBombMinsHr * 60) / cdBatt) * bombCardMult;
-    const d20BombsHr = ((effectiveBombMinsHr * 60) / cdD20) * bombCardMult;
+    const cherryBombsHr = ((effectiveBombMinsHr * 60) / cdCherry) * cherryCardMult;
+    const gemBombsHr = ((effectiveBombMinsHr * 60) / cdGem) * gemCardMult;
+    const battBombsHr = ((effectiveBombMinsHr * 60) / cdBatt) * battCardMult;
+    const d20BombsHr = ((effectiveBombMinsHr * 60) / cdD20) * d20CardMult;
 
     const numBombs = 13;
     const bj6 = 2 / (numBombs - 1.7);
@@ -4025,6 +4031,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       fbPacksHr,
       fbGems,
       bombCardMult,
+      gemCardMult,
+      cherryCardMult,
+      battCardMult,
+      d20CardMult,
+      allBombCardsSame,
       gemBombCh,
       autoGemBombPct,
       whaleQuestRank,
@@ -4997,6 +5008,40 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const totalWeight = offers.reduce((s, o) => s + o.weight, 0) || 1;
     offers.forEach((o) => { o.chancePct = (o.weight / totalWeight) * 100; });
 
+    // Refine 2x Game Speed verdict with exact passive sustain check (>= 60 real min/hr = self-sustaining!)
+    // Passive sources: Elixir Drone (2m base = 2x Elixir 10x Bomb uptime) + Founder's Bomb (540s base CD, 10% × 10s)
+    //                  + Free Golden Lootbugs (10m × lootMulti at conservative 50% claim rate).
+    const speedOffer = offers.find((o) => o.id === 'speed2x');
+    if (speedOffer) {
+      const hasFounderBomb = opts.founderBomb !== undefined ? Boolean(opts.founderBomb) : true;
+      const freeBombCh = clamp(profile.num('bomb_free_chance', 0) / 100, 0, 0.95);
+      const freeBombMult = 1 / (1 - freeBombCh);
+      const elx2xSpdMinsHr = gemCalc.elixir10xMinsHr * 2;
+      const founder2xSpdMinsHr = hasFounderBomb
+        ? ((3600 / (540 / (gs * (gemCalc.cleanBombRech || Math.max(0.1, profile.num('bomb_recharge_speed', 1)))))) *
+            gemCalc.bombBuffMult *
+            freeBombMult) /
+          60
+        : 0;
+      const goldLb2xSpdMinsHr = spawnsPerHr * goldCh * (speedOffer.weight / totalWeight) * (10 * lootMulti) * 0.5;
+      const passive2xSpdMinsHr = elx2xSpdMinsHr + founder2xSpdMinsHr + goldLb2xSpdMinsHr;
+      const is2xSustained = passive2xSpdMinsHr >= 60;
+      speedOffer.passive2xSpdMinsHr = passive2xSpdMinsHr;
+      speedOffer.elx2xSpdMinsHr = elx2xSpdMinsHr;
+      speedOffer.founder2xSpdMinsHr = founder2xSpdMinsHr;
+      speedOffer.goldLb2xSpdMinsHr = goldLb2xSpdMinsHr;
+      speedOffer.is2xSustained = is2xSustained;
+      if (is2xSustained) {
+        speedOffer.evText = `~${Math.round(passive2xSpdMinsHr)}m/hr free (≥60m)`;
+        speedOffer.netGems = 0;
+        speedOffer.verdict = 'SKIP (Sustained)';
+        speedOffer.badge = 'badge-muted';
+        speedOffer.note = `Self-sustaining without buying: Elixir (${elx2xSpdMinsHr.toFixed(1)}m/hr)${hasFounderBomb ? ` + Founder Bomb (${founder2xSpdMinsHr.toFixed(1)}m/hr)` : ''} + Free Golden Lootbugs (~${goldLb2xSpdMinsHr.toFixed(1)}m/hr @ 50% claim) ≥ 60m/hr.`;
+      } else {
+        speedOffer.note = `Passive 2x Speed is ~${passive2xSpdMinsHr.toFixed(0)}m/60m (${elx2xSpdMinsHr.toFixed(0)}m Elixir${hasFounderBomb ? ` + ${founder2xSpdMinsHr.toFixed(0)}m Founder` : ''} + ${goldLb2xSpdMinsHr.toFixed(0)}m Gold LB) — keep buying until ≥60m/hr.`;
+      }
+    }
+
     return {
       costRed,
       lootMulti,
@@ -5515,6 +5560,26 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             neonRes.topFloors[4].rank === 5 &&
             neonRes.topFloors[0].vsNextTierPct > 30,
           `label=${neonRes.tiedBestLabel}, top4=${neonRes.topFloors.slice(0, 4).map((x) => x.floor).join(',')}, vsNext=${neonRes.topFloors[0]?.vsNextTierPct?.toFixed(1)}%`
+        );
+
+        // Per-bomb card selector independence & 2x Game Speed passive sustain check
+        const gMixed = calcGemAndBarRates(p, { gemCardMult: 3, cherryCardMult: 2, battCardMult: 3, d20CardMult: 3 });
+        const spdOfferOb64 = lbEv.offers.find((o) => o.id === 'speed2x');
+        assert(
+          'Per-bomb card overrides scale only their own bomb & Ob64 2x Game Speed flags SKIP (Sustained)',
+          Math.abs(gMixed.gemsFromGemBombsHr - g.gemsFromGemBombsHr) < 1e-4 &&
+            Math.abs(gMixed.gemsFromCherryOnGemHr - g.gemsFromCherryOnGemHr * (2 / 3)) < 1e-4 &&
+            Boolean(spdOfferOb64 && spdOfferOb64.is2xSustained && spdOfferOb64.verdict === 'SKIP (Sustained)'),
+          `cherryRatio=${(gMixed.gemsFromCherryOnGemHr / Math.max(1, g.gemsFromCherryOnGemHr)).toFixed(3)}, speedVerdict=${spdOfferOb64?.verdict} (${spdOfferOb64?.passive2xSpdMinsHr?.toFixed(1)}m/hr)`
+        );
+      }
+      if (p.meta.obeliskLevel === 48 && p.version === 'v2.2.52') {
+        const lbOb48F2p = calcLootbugEV(p, { gemCalc: g, founderBomb: false });
+        const spdF2p = lbOb48F2p.offers.find((o) => o.id === 'speed2x');
+        assert(
+          'Ob48 F2P (no Founder Bomb) still recommends BUY for 2x Game Speed (<60m/hr passive)',
+          Boolean(spdF2p && !spdF2p.is2xSustained && spdF2p.verdict === 'BUY ✓'),
+          `verdict=${spdF2p?.verdict}, passive=${spdF2p?.passive2xSpdMinsHr?.toFixed(1)}m/hr`
         );
       }
       if (key === 'endgame_w4') {
@@ -6332,7 +6397,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           : savedPrefs.gemsPerGemBomb > 0 && savedPrefs.gemsPerGemBomb < 1
           ? Number((savedPrefs.gemsPerGemBomb * 100).toFixed(2))
           : null, // null = auto (3.0% base + 0.1%/lv Whale Quest, ×1.25 Golden Gem Bomb)
-      bombCardMult: savedPrefs.bombCardMult ?? 0, // 0 = auto (3x Poly for Ob35+)
+      bombCardMult: savedPrefs.bombCardMult ? Math.min(3, savedPrefs.bombCardMult) : 0, // legacy fallback
+      gemCardMult: savedPrefs.gemCardMult ? Math.min(3, savedPrefs.gemCardMult) : savedPrefs.bombCardMult ? Math.min(3, savedPrefs.bombCardMult) : 0,
+      cherryCardMult: savedPrefs.cherryCardMult ? Math.min(3, savedPrefs.cherryCardMult) : savedPrefs.bombCardMult ? Math.min(3, savedPrefs.bombCardMult) : 0,
+      battCardMult: savedPrefs.battCardMult ? Math.min(3, savedPrefs.battCardMult) : savedPrefs.bombCardMult ? Math.min(3, savedPrefs.bombCardMult) : 0,
+      d20CardMult: savedPrefs.d20CardMult ? Math.min(3, savedPrefs.d20CardMult) : savedPrefs.bombCardMult ? Math.min(3, savedPrefs.bombCardMult) : 0,
       buyLb10x: savedPrefs.buyLb10x ?? true,
       barFilter: 'breakpoint', // 'breakpoint' | 'w1' | 'w2' | 'w3' | 'w4'
       cherryD20Charges: null, // null = auto from workshop_array[11]
@@ -6382,6 +6451,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       freebieUptime: state.gemOpts.freebieUptime,
       gemBombChancePct: state.gemOpts.gemBombChancePct,
       bombCardMult: state.gemOpts.bombCardMult,
+      gemCardMult: state.gemOpts.gemCardMult,
+      cherryCardMult: state.gemOpts.cherryCardMult,
+      battCardMult: state.gemOpts.battCardMult,
+      d20CardMult: state.gemOpts.d20CardMult,
       buyLb10x: state.gemOpts.buyLb10x,
       floorModeOpt: state.floorOpts.mode,
       oreCardMult: state.floorOpts.oreCardMult,
@@ -6410,7 +6483,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const gemCalc = CALC.calcGemAndBarRates(p, {
       freebieUptime: (state.gemOpts.freebieUptime || 85) / 100,
       gemsPerGemBomb: state.gemOpts.gemBombChancePct > 0 ? state.gemOpts.gemBombChancePct / 100 : undefined,
-      bombCardMult: state.gemOpts.bombCardMult > 0 ? state.gemOpts.bombCardMult : undefined,
+      gemCardMult: state.gemOpts.gemCardMult > 0 ? state.gemOpts.gemCardMult : undefined,
+      cherryCardMult: state.gemOpts.cherryCardMult > 0 ? state.gemOpts.cherryCardMult : undefined,
+      battCardMult: state.gemOpts.battCardMult > 0 ? state.gemOpts.battCardMult : undefined,
+      d20CardMult: state.gemOpts.d20CardMult > 0 ? state.gemOpts.d20CardMult : undefined,
       buyLb10x: state.gemOpts.buyLb10x,
     });
     const starCalc = CALC.calcOfflineStarsSummary(p, {
@@ -7724,7 +7800,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       const g = CALC.calcGemAndBarRates(p, {
         freebieUptime: (state.gemOpts.freebieUptime || 85) / 100,
         gemsPerGemBomb: state.gemOpts.gemBombChancePct > 0 ? state.gemOpts.gemBombChancePct / 100 : undefined,
-        bombCardMult: state.gemOpts.bombCardMult > 0 ? state.gemOpts.bombCardMult : undefined,
+        gemCardMult: state.gemOpts.gemCardMult > 0 ? state.gemOpts.gemCardMult : undefined,
+        cherryCardMult: state.gemOpts.cherryCardMult > 0 ? state.gemOpts.cherryCardMult : undefined,
+        battCardMult: state.gemOpts.battCardMult > 0 ? state.gemOpts.battCardMult : undefined,
+        d20CardMult: state.gemOpts.d20CardMult > 0 ? state.gemOpts.d20CardMult : undefined,
         buyLb10x: state.gemOpts.buyLb10x,
         simGoldenBop: state.floorOpts.simGoldenBop,
         simGoldenTrans: state.floorOpts.simGoldenTrans,
@@ -9352,7 +9431,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const g = CALC.calcGemAndBarRates(p, {
       freebieUptime: (state.gemOpts.freebieUptime || 85) / 100,
       gemsPerGemBomb: state.gemOpts.gemBombChancePct > 0 ? state.gemOpts.gemBombChancePct / 100 : undefined,
-      bombCardMult: state.gemOpts.bombCardMult > 0 ? state.gemOpts.bombCardMult : undefined,
+      gemCardMult: state.gemOpts.gemCardMult > 0 ? state.gemOpts.gemCardMult : undefined,
+      cherryCardMult: state.gemOpts.cherryCardMult > 0 ? state.gemOpts.cherryCardMult : undefined,
+      battCardMult: state.gemOpts.battCardMult > 0 ? state.gemOpts.battCardMult : undefined,
+      d20CardMult: state.gemOpts.d20CardMult > 0 ? state.gemOpts.d20CardMult : undefined,
       buyLb10x: state.gemOpts.buyLb10x,
     });
     const cherry = CALC.calcCherryVsD20(p, {
@@ -9366,6 +9448,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       starCalc: derived.starCalc,
       fishCalc: derived.fishCalc,
       gemBombChancePct: state.gemOpts.gemBombChancePct || 0,
+      founderBomb: state.gemOpts.cherryFounder,
     });
     const shownGemBombPct = state.gemOpts.gemBombChancePct !== null ? state.gemOpts.gemBombChancePct : g.autoGemBombPct;
     const gemBombCustom = state.gemOpts.gemBombChancePct !== null && Math.abs(state.gemOpts.gemBombChancePct - g.autoGemBombPct) > 0.001;
@@ -9454,24 +9537,36 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           ${gemBombCustom ? `<button type="button" class="btn btn-ghost btn-sm" id="btnGemBombReset">↺ Reset Gem Bomb % to Auto (${g.autoGemBombPct}%)</button>` : ''}
         </div>
         <div class="manual-fields">
+          ${[
+            { id: 'selGemCard', icon: 'gembomb', label: 'Gem Card', val: g.gemCardMult },
+            { id: 'selCherryCard', icon: 'cherry', label: 'Cherry Card', val: g.cherryCardMult },
+            { id: 'selBattCard', icon: 'battery', label: 'Battery Card', val: g.battCardMult },
+            { id: 'selD20Card', icon: 'd20', label: 'D20 Card', val: g.d20CardMult },
+          ]
+            .map(
+              (c) => `
           <div class="field">
-            <label>Bomb Card Tier (Auto: ${g.bombCardMult}x) ${tip('Your card tier for Gem, Cherry, Battery & D20 Bombs — multiplies bomb recharge speed (Base 1.5x, Gilded 2x, Polychrome 3x, Infernal 4x). Where to find: In-game → Cards → Bombs tab.')}</label>
-            <select id="selBombCard">
-              <option value="0" ${state.gemOpts.bombCardMult === 0 ? 'selected' : ''}>Auto (${g.bombCardMult}x)</option>
-              <option value="1" ${state.gemOpts.bombCardMult === 1 ? 'selected' : ''}>No Cards (1x)</option>
-              <option value="1.5" ${state.gemOpts.bombCardMult === 1.5 ? 'selected' : ''}>Base (1.5x)</option>
-              <option value="2" ${state.gemOpts.bombCardMult === 2 ? 'selected' : ''}>Gilded (2x)</option>
-              <option value="3" ${state.gemOpts.bombCardMult === 3 ? 'selected' : ''}>Polychrome (3x)</option>
-              <option value="4" ${state.gemOpts.bombCardMult === 4 ? 'selected' : ''}>Infernal (4x)</option>
+            <label>${ico(c.icon, 'iom-icon-sm')} ${c.label}</label>
+            <select id="${c.id}" style="min-width:118px">
+              ${[
+                { v: 1, l: 'None (1x)' },
+                { v: 1.5, l: 'Base (1.5x)' },
+                { v: 2, l: 'Gilded (2x)' },
+                { v: 3, l: 'Poly (3x)' },
+              ]
+                .map((o) => `<option value="${o.v}" ${c.val === o.v ? 'selected' : ''}>${o.l}</option>`)
+                .join('')}
             </select>
-          </div>
+          </div>`
+            )
+            .join('')}
           <div class="field">
             <label>Freebie Uptime (%) ${tip('Percentage of the day you claim Store Freebie Packs before they hit cap (e.g., 85% = active most of the day, 100% = never capped, 50% = casual checking). Where to find: Store → Freebie Pack timer & pack cap.')}</label>
-            <input type="number" id="inpFreebieUp" value="${state.gemOpts.freebieUptime}" min="0" max="100" step="5" style="width:110px" />
+            <input type="number" id="inpFreebieUp" value="${state.gemOpts.freebieUptime}" min="0" max="100" step="5" style="width:105px" />
           </div>
           <div class="field">
             <label>Gem Bomb Chance (%) ${tip(`Your % chance per Gem Bomb fired to drop a Gem. Default from save: 3.0% base + 0.1%/lv Whale Quest (Lv.${g.whaleQuestRank})${g.hasGoldenGemBomb ? ' × 1.25 Golden Gem Bomb' : ''} = ${g.autoGemBombPct}%. Edit to match your exact in-game value if you have Skin/Founder/W4 Statue bonuses (Bombs → Gem Bomb).`)}</label>
-            <input type="number" id="inpGemBombVal" value="${shownGemBombPct}" min="0.1" max="100" step="0.1" style="width:125px" />
+            <input type="number" id="inpGemBombVal" value="${shownGemBombPct}" min="0.1" max="100" step="0.1" style="width:118px" />
           </div>
           <label class="manual-check-label">
             <input type="checkbox" id="chkBuyLb10x" ${state.gemOpts.buyLb10x ? 'checked' : ''} /> Buy Paid Lootbug 10x Bomb Buff ${tip('Check if you buy the 10x Bomb Recharge Speed buff from Lootbugs when offered (~2.3m/hr extra 10x buff; net gem profit once bomb income is high). Where to find: Tap Lootbugs when they spawn on screen.')}
@@ -9494,7 +9589,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <span class="badge ${g.hasGoldenGemBomb ? 'badge-done' : 'badge-high'}">${g.hasGoldenGemBomb ? 'Golden Gem Bomb ✓' : 'Standard Gem Bomb'}</span>
           </div>
           <div class="stat-grid">
-            <div class="stat-box"><div class="lbl">Max Gem Setup / Hour</div><div class="val num" style="color:var(--gold)">${fmtNum(g.maxGemsPerHr)}</div><div class="sub">Elixir ${g.bombBuffMult.toFixed(2)}x · ${g.bombCardMult}x Bomb Cards</div></div>
+            <div class="stat-box"><div class="lbl">Max Gem Setup / Hour</div><div class="val num" style="color:var(--gold)">${fmtNum(g.maxGemsPerHr)}</div><div class="sub">Elixir ${g.bombBuffMult.toFixed(2)}x · ${g.allBombCardsSame ? `${g.gemCardMult}x Bomb Cards` : `Cards ${g.gemCardMult}/${g.cherryCardMult}/${g.battCardMult}/${g.d20CardMult}x`}</div></div>
             <div class="stat-box"><div class="lbl">Max Gem Setup / Day</div><div class="val num" style="color:var(--emerald)">${fmtNum(g.maxGemsPerDay)}</div><div class="sub">Without Frogger: ${fmtNum(g.totalGemsPerDay)}/day</div></div>
             <div class="stat-box"><div class="lbl">10x Bomb Buff Uptime</div><div class="val num" style="color:var(--cyan)">${g.total10xMinsHr.toFixed(1)}m/hr</div><div class="sub">Elixir ${g.elixir10xMinsHr.toFixed(1)}m + Lootbug ${g.lb10xMinsHr.toFixed(1)}m</div></div>
             <div class="stat-box"><div class="lbl">${ico('lootbug', 'iom-icon-sm')} Lootbug 2x Speed Value</div><div class="val num" style="color:var(--purple)">+${lbSpeed.gemsPerLootbug2xSpeed.toFixed(1)} ${ico('gem', 'iom-icon-sm')}</div><div class="sub">Extra freebie gems per 2x Speed Lootbug</div></div>
@@ -9515,9 +9610,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                   const elxNetHr = elxExtraHr - g.elixirFuelCostHr;
                   const lbNetHr = lbExtraHr - g.lb10xPaidCostHr;
                   const rows = [
-                    { n: `Gem Bomb (${g.bombCardMult}x card · 1x base)`, v: baseGemHr },
-                    { n: `Cherry Bomb (${g.bombCardMult}x card · 1x base)`, v: baseCherryHr },
-                    { n: `Battery + D20 Bombs (Refills · 1x base)`, v: baseRefillHr },
+                    { n: `${ico('gembomb', 'iom-icon-sm')} Gem Bomb (${g.gemCardMult}x card · 1x base)`, v: baseGemHr },
+                    { n: `${ico('cherry', 'iom-icon-sm')} Cherry Bomb (${g.cherryCardMult}x card · 1x base)`, v: baseCherryHr },
+                    { n: `${ico('battery', 'iom-icon-sm')} Battery + D20 Bombs (${g.battCardMult === g.d20CardMult ? `${g.battCardMult}x` : `${g.battCardMult}x/${g.d20CardMult}x`} · 1x base)`, v: baseRefillHr },
                     ...(g.elixir10xMinsHr > 0 || g.elixirFuelCostHr > 0
                       ? [{
                           n: `${ico('elixir', 'iom-icon-sm')} Elixir 10x Bomb Buff (Net · +${fmtNum(elxExtraHr)} − ${fmtNum(g.elixirFuelCostHr)} fuel)`,
@@ -9693,7 +9788,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       </div>
     `;
 
-    $('selBombCard').addEventListener('change', (e) => { state.gemOpts.bombCardMult = Number(e.target.value) || 0; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
+    $('selGemCard').addEventListener('change', (e) => { state.gemOpts.gemCardMult = Number(e.target.value) || 0; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
+    $('selCherryCard').addEventListener('change', (e) => { state.gemOpts.cherryCardMult = Number(e.target.value) || 0; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
+    $('selBattCard').addEventListener('change', (e) => { state.gemOpts.battCardMult = Number(e.target.value) || 0; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
+    $('selD20Card').addEventListener('change', (e) => { state.gemOpts.d20CardMult = Number(e.target.value) || 0; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
     $('inpFreebieUp').addEventListener('change', (e) => { state.gemOpts.freebieUptime = Math.max(0, Math.min(100, Number(e.target.value) || 0)); persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
     $('inpGemBombVal').addEventListener('change', (e) => {
       const v = Number(e.target.value);
@@ -10701,7 +10799,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           Object.assign(state.gemOpts, {
             freebieUptime: r.manualPrefs.freebieUptime ?? state.gemOpts.freebieUptime,
             gemBombChancePct: r.manualPrefs.gemBombChancePct > 0 ? r.manualPrefs.gemBombChancePct : null,
-            bombCardMult: r.manualPrefs.bombCardMult ?? state.gemOpts.bombCardMult,
+            bombCardMult: r.manualPrefs.bombCardMult ? Math.min(3, r.manualPrefs.bombCardMult) : state.gemOpts.bombCardMult,
+            gemCardMult: r.manualPrefs.gemCardMult ? Math.min(3, r.manualPrefs.gemCardMult) : state.gemOpts.gemCardMult,
+            cherryCardMult: r.manualPrefs.cherryCardMult ? Math.min(3, r.manualPrefs.cherryCardMult) : state.gemOpts.cherryCardMult,
+            battCardMult: r.manualPrefs.battCardMult ? Math.min(3, r.manualPrefs.battCardMult) : state.gemOpts.battCardMult,
+            d20CardMult: r.manualPrefs.d20CardMult ? Math.min(3, r.manualPrefs.d20CardMult) : state.gemOpts.d20CardMult,
             buyLb10x: r.manualPrefs.buyLb10x ?? state.gemOpts.buyLb10x,
             cherryFounder: r.manualPrefs.cherryFounder ?? state.gemOpts.cherryFounder,
           });
