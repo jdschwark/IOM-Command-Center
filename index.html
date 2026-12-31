@@ -3769,6 +3769,13 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
   // 5. GEM, ELIXIR 10X BUFF, FROGGER & BAR (BoP vs Transmuter) CALCULATORS
   // Verified against IOM - Ultimate Gem Calculator v2.2 (MyCalc!)
   // =========================================================================
+  function getAutoGemBombChancePct(profile) {
+    const whaleQuestRank = Math.max(0, profile.arr('pet_quest_array')[6] || 0);
+    const hasGoldenGemBomb = (profile.arr('fishing_legendary_tribute_levels_array')[6] || 0) >= 3;
+    const basePct = 3.0 + 0.1 * whaleQuestRank;
+    return Number((basePct * (hasGoldenGemBomb ? 1.25 : 1)).toFixed(3));
+  }
+
   function calcGemAndBarRates(profile, opts = {}) {
     const gs = getCleanGameSpeed(profile).cleanGs;
     const { cleanBombRech: bombRech, bomb10xExportActive } = getCleanBombRecharge(profile);
@@ -3779,8 +3786,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const wsArr = profile.arr('workshop_array');
     const d20Refills = 12 + (wsArr[11] || 0);
 
+    const whaleQuestRank = Math.max(0, profile.arr('pet_quest_array')[6] || 0);
     const hasGoldenGemBomb = (profile.arr('fishing_legendary_tribute_levels_array')[6] || 0) >= 3;
-    const gemBombCh = opts.gemsPerGemBomb && opts.gemsPerGemBomb > 0 ? opts.gemsPerGemBomb : hasGoldenGemBomb ? 0.066 : 0.033;
+    const autoGemBombPct = getAutoGemBombChancePct(profile);
+    const gemBombCh = opts.gemsPerGemBomb && opts.gemsPerGemBomb > 0 ? opts.gemsPerGemBomb : autoGemBombPct / 100;
     const defaultBombCardMult = profile.meta.obeliskLevel >= 35 ? 3 : profile.meta.obeliskLevel >= 20 ? 2 : profile.meta.obeliskLevel >= 15 ? 1.5 : 1;
     const bombCardMult = opts.bombCardMult && opts.bombCardMult > 0 ? opts.bombCardMult : defaultBombCardMult;
 
@@ -4017,6 +4026,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       fbGems,
       bombCardMult,
       gemBombCh,
+      autoGemBombPct,
+      whaleQuestRank,
       totalGemsPerHr: baseWithoutFroggerHr,
       totalGemsPerDay: baseWithoutFroggerHr * 24,
       froggerOwned,
@@ -4836,7 +4847,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       const cost = netCost(15);
       const qty = 3 * lootMulti;
       const itemsPerChest = Math.max(1, profile.num('chest_items_bonus', 3));
-      const gemChancePct = opts.gemBombChancePct > 0 ? opts.gemBombChancePct : gemCalc.hasGoldenGemBomb ? 6.6 : 3.3;
+      const gemChancePct = opts.gemBombChancePct > 0 ? opts.gemBombChancePct : gemCalc.autoGemBombPct || getAutoGemBombChancePct(profile);
       const semeridVal = (gemChancePct * lootMulti * itemsPerChest) / cost;
       const semeridThreshold = 12; // Discord Semerid chart baseline threshold (~12 for F2P D20)
       const estGemReturn = (semeridVal / semeridThreshold) * cost;
@@ -5361,7 +5372,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         const cherry = calcCherryVsD20(p);
         const tribs = calcTributeBottlenecks(p, { gemCalc: g, starCalc: st });
         const d4t1 = tribs.find((t) => t.tributeLabel === 'D4T1');
-        assert('Ob64 baseline: Ultimate Gem Calc v2.2 (~137.8k/day)', g.maxGemsPerDay >= 135000 && g.maxGemsPerDay <= 141000, `got ${Math.round(g.maxGemsPerDay)}`);
+        const g33 = calcGemAndBarRates(p, { gemsPerGemBomb: 0.033 });
+        assert('Ob64 baseline: Ultimate Gem Calc v2.2 parity at 3.3% (~137.8k/day)', g33.maxGemsPerDay >= 135000 && g33.maxGemsPerDay <= 141000, `got ${Math.round(g33.maxGemsPerDay)}`);
+        assert('Ob64 baseline: Auto Gem Bomb % uses Wiki 3.0% + 0.1%/lv Whale Quest (3.8%)', getAutoGemBombChancePct(p) === 3.8, `got ${getAutoGemBombChancePct(p)}%`);
         assert('Ob64 baseline: Tab Atkins Bar Breakpoint (Radion-73 -> Cranium @ 33)', g.barLowOre?.name === 'Radion-73' && g.barHighOre?.name === 'Cranium' && g.barBreakpointEff === 33, `got ${g.barLowOre?.name}->${g.barHighOre?.name} @ ${g.barBreakpointEff}`);
         assert('Ob64 baseline: Cherry -> Gem beats Cherry -> D20', cherry.winner === 'Cherry → Gem', `got ${cherry.winner}`);
         assert('Ob64 baseline: Ob65 effective armor (~62.7no w/ 88% reduction) & Ob66 (~595.7no)', ob.stats.armor > 6.2e31 && ob.stats.armor < 6.35e31 && Math.abs(calcObeliskFight(p, { targetOb: 66 }).stats.armor - 5.956e32) < 2e30, `ob65=${ob.stats.armor.toExponential(3)}`);
@@ -5510,6 +5523,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           g.bomb10xExportActive === true && g.cleanBombRech > 80 && g.cleanBombRech < 150,
           `cleanBombRech=${g.cleanBombRech.toFixed(2)}`
         );
+        assert(
+          'endgame_w4 Golden Gem Bomb applies exact Wiki 1.25x multiplier ((3.0 + 1.0) * 1.25 = 5.0%)',
+          getAutoGemBombChancePct(p) === 5.0,
+          `got ${getAutoGemBombChancePct(p)}%`
+        );
       }
     }
 
@@ -5524,6 +5542,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     getCleanGameSpeed,
     getCleanBombRecharge,
     getExportNormalizations,
+    getAutoGemBombChancePct,
     calcBestOreFloors,
     calcBestVeinFloors,
     calcOfflineVeinsSummary,
@@ -6308,11 +6327,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     gemOpts: {
       freebieUptime: savedPrefs.freebieUptime ?? 85,
       gemBombChancePct:
-        savedPrefs.gemBombChancePct !== undefined
+        savedPrefs.gemBombChancePct > 0
           ? savedPrefs.gemBombChancePct
           : savedPrefs.gemsPerGemBomb > 0 && savedPrefs.gemsPerGemBomb < 1
           ? Number((savedPrefs.gemsPerGemBomb * 100).toFixed(2))
-          : 0, // 0 = auto (3.3% base, 6.6% Golden Gem Bomb)
+          : null, // null = auto (3.0% base + 0.1%/lv Whale Quest, ×1.25 Golden Gem Bomb)
       bombCardMult: savedPrefs.bombCardMult ?? 0, // 0 = auto (3x Poly for Ob35+)
       buyLb10x: savedPrefs.buyLb10x ?? true,
       barFilter: 'breakpoint', // 'breakpoint' | 'w1' | 'w2' | 'w3' | 'w4'
@@ -9346,22 +9365,93 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       gemCalc: g,
       starCalc: derived.starCalc,
       fishCalc: derived.fishCalc,
-      gemBombChancePct: state.gemOpts.gemBombChancePct,
+      gemBombChancePct: state.gemOpts.gemBombChancePct || 0,
     });
-    const autoGemBombPct = g.hasGoldenGemBomb ? 6.6 : 3.3;
+    const shownGemBombPct = state.gemOpts.gemBombChancePct !== null ? state.gemOpts.gemBombChancePct : g.autoGemBombPct;
+    const gemBombCustom = state.gemOpts.gemBombChancePct !== null && Math.abs(state.gemOpts.gemBombChancePct - g.autoGemBombPct) > 0.001;
 
-    const gemTargets = [
-      { name: `${spr('fish', 'Cthulhu', 'iom-icon-sm')} Cthulhu (D6) Tribute 2 (4th Drone)`, cost: 750000 },
-      { name: `${spr('fish', 'Glimmering Geoduck', 'iom-icon-sm')} Geoduck (D7) Tribute 2 (Golden Gem Bomb)`, cost: 1100000 },
-      { name: `${spr('fish', 'Laviathan', 'iom-icon-sm')} Laviathan (D8) Tribute 2 (Infernal Fish)`, cost: 1260000 },
-      { name: `${ico('gem', 'iom-icon-sm')} Butterfly Pet Unlock Prep`, cost: 1300000 },
+    // Save-aware upcoming major gem milestones (auto-hides completed tributes & unlocked Butterfly)
+    const TRIBUTE_PRIORITY_ORDER = [
+      'D1T1', 'D2T1', 'D1T2', 'D2T2', 'D6T1', 'D6T2',
+      'D5T1', 'D3T1', 'D4T1', 'D7T1', 'D7T2', 'D4T2',
+      'D5T2', 'D8T1', 'D8T2', 'BUTTERFLY', 'D9T1', 'D9T2',
+      'D3T2', 'D10T1', 'D10T2', 'D11T1', 'D11T2',
     ];
+    const SHORT_BONUS = {
+      D1T2: 'Mr Nibbles Cap +3',
+      D2T2: 'Elixir Crit +10%',
+      D3T2: 'Gleaming Vein +10x',
+      D4T2: 'Supernova 1.25x',
+      D5T2: 'Golden Bomb of Plenty',
+      D6T1: 'Dock Ticks -10%',
+      D6T2: '4th Drone Slot',
+      D7T1: 'Poly Star Card 1.25x',
+      D7T2: 'Golden Gem Bomb',
+      D8T1: 'Infernal Ore/Bar Cards',
+      D8T2: 'Infernal Fish Cards',
+      D9T1: 'Golden Exp Bomb',
+      D9T2: 'Golden Eye of Newt',
+      D10T1: 'All Star 1.20x',
+      D10T2: 'Golden Lootbug Lantern',
+      D11T1: 'Golden Hamburger',
+      D11T2: '5th Drone Slot',
+    };
+    const petsArr = p.arr('pet_array');
+    const butterflyUnlocked = (petsArr[14] || 0) >= 1;
+    const maxRelevantDock = p.meta.worldsUnlocked >= 4 ? 11 : 8;
+    const upcomingGemTargets = [];
+    const completedMajorTargets = [];
+    for (const d of derived.fishCalc.docks) {
+      if (d.dock > maxRelevantDock) continue;
+      const t1Key = `D${d.dock}T1`;
+      const t2Key = `D${d.dock}T2`;
+      if (d.t1 && d.t1.gems >= 100000) {
+        if (d.tributeLevel >= 2) {
+          if (d.t1.gems >= 175000) completedMajorTargets.push(`${t1Key}${SHORT_BONUS[t1Key] ? ` (${SHORT_BONUS[t1Key]})` : ''}`);
+        } else if (d.unlocked || d.dock <= maxRelevantDock) {
+          upcomingGemTargets.push({
+            key: t1Key,
+            name: `${spr('fish', d.legendary, 'iom-icon-sm')} ${t1Key} · ${esc(d.legendary)}${SHORT_BONUS[t1Key] ? ` (${SHORT_BONUS[t1Key]})` : ''}`,
+            cost: d.t1.gems,
+          });
+        }
+      }
+      if (d.t2 && d.t2.gems >= 125000) {
+        if (d.tributeLevel >= 3) {
+          if (d.t2.gems >= 400000) completedMajorTargets.push(`${t2Key}${SHORT_BONUS[t2Key] ? ` (${SHORT_BONUS[t2Key]})` : ''}`);
+        } else if (d.unlocked || d.dock <= maxRelevantDock) {
+          upcomingGemTargets.push({
+            key: t2Key,
+            name: `${spr('fish', d.legendary, 'iom-icon-sm')} ${t2Key} · ${esc(d.legendary)}${SHORT_BONUS[t2Key] ? ` (${SHORT_BONUS[t2Key]})` : ''}`,
+            cost: d.t2.gems,
+          });
+        }
+      }
+    }
+    if (p.meta.obeliskLevel >= 45) {
+      if (butterflyUnlocked) {
+        completedMajorTargets.push('Butterfly Pet');
+      } else {
+        upcomingGemTargets.push({
+          key: 'BUTTERFLY',
+          name: `${ico('gem', 'iom-icon-sm')} Butterfly Pet Unlock Prep (BH12 / D9T1)`,
+          cost: 1300000,
+        });
+      }
+    }
+    upcomingGemTargets.sort((a, b) => {
+      const ia = TRIBUTE_PRIORITY_ORDER.indexOf(a.key);
+      const ib = TRIBUTE_PRIORITY_ORDER.indexOf(b.key);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+    const gemTargets = upcomingGemTargets.slice(0, 6);
 
     $('panel-gems-bars').innerHTML = `
       <div class="manual-panel">
         <div class="manual-panel-head">
           <span class="manual-tag">✏️ Manual Inputs — Gem Income Setup</span>
           <span class="manual-hint">Tune your Bomb Card tier, Freebie claim uptime, and Lootbug 10x Bomb Recharge purchases (auto-saved locally).</span>
+          ${gemBombCustom ? `<button type="button" class="btn btn-ghost btn-sm" id="btnGemBombReset">↺ Reset Gem Bomb % to Auto (${g.autoGemBombPct}%)</button>` : ''}
         </div>
         <div class="manual-fields">
           <div class="field">
@@ -9380,8 +9470,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <input type="number" id="inpFreebieUp" value="${state.gemOpts.freebieUptime}" min="0" max="100" step="5" style="width:110px" />
           </div>
           <div class="field">
-            <label>Gem Bomb Chance % (0 = Auto ${autoGemBombPct}%) ${tip('Your % chance per Gem Bomb fired to drop a Gem (enter 3.9 for 3.9%, or leave 0 for Auto: 3.3% standard / 6.6% with Golden Gem Bomb). Where to find: Open Bombs menu → select Gem Bomb → read its % Gem chance.')}</label>
-            <input type="number" id="inpGemBombVal" value="${state.gemOpts.gemBombChancePct}" min="0" max="100" step="0.1" style="width:140px" />
+            <label>Gem Bomb Chance (%) ${tip(`Your % chance per Gem Bomb fired to drop a Gem. Default from save: 3.0% base + 0.1%/lv Whale Quest (Lv.${g.whaleQuestRank})${g.hasGoldenGemBomb ? ' × 1.25 Golden Gem Bomb' : ''} = ${g.autoGemBombPct}%. Edit to match your exact in-game value if you have Skin/Founder/W4 Statue bonuses (Bombs → Gem Bomb).`)}</label>
+            <input type="number" id="inpGemBombVal" value="${shownGemBombPct}" min="0.1" max="100" step="0.1" style="width:125px" />
           </div>
           <label class="manual-check-label">
             <input type="checkbox" id="chkBuyLb10x" ${state.gemOpts.buyLb10x ? 'checked' : ''} /> Buy Paid Lootbug 10x Bomb Buff ${tip('Check if you buy the 10x Bomb Recharge Speed buff from Lootbugs when offered (~2.3m/hr extra 10x buff; net gem profit once bomb income is high). Where to find: Tap Lootbugs when they spawn on screen.')}
@@ -9413,40 +9503,74 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
             <table>
               <thead><tr><th>Source</th><th>Gems / hr</th><th>Gems / day</th><th>Share</th></tr></thead>
               <tbody>
-                ${[
-                  { n: `Gem Bomb (${g.bombCardMult}x card · ${g.bombBuffMult.toFixed(1)}x buff)`, v: g.gemsFromGemBombsHr },
-                  { n: `Cherry Bomb (${g.bombCardMult}x card · ${g.bombBuffMult.toFixed(1)}x buff)`, v: g.gemsFromCherryOnGemHr },
-                  { n: `Battery + D20 Bombs (Refills)`, v: g.gemsFromBatteryHr + g.gemsFromD20Hr },
-                  { n: `Freebies (${g.fbPacksHr.toFixed(1)}/hr × ${g.fbGems}g + Jackpot/Refresh)`, v: g.gemsFromFreebiesHr },
-                  { n: `Stonks / Super / Ultra Stonks`, v: g.gemsFromStonksHr },
-                  { n: `Free Lootbug Gems`, v: g.gemsLootbugFreeHr },
-                  { n: `Frogger Drone (Fueled Gr.${g.froggerGrade} Net)`, v: g.froggerProfitHr },
-                  { n: `Less: Elixir Fuel & Paid Lootbug 10x`, v: -(g.elixirFuelCostHr + g.lb10xPaidCostHr) },
-                ]
-                  .map(
-                    (r) => `
-                  <tr class="${r.n.startsWith('Frogger') && r.v > 0 ? 'row-highlight' : r.v < 0 ? 'muted' : ''}">
+                ${(() => {
+                  const buffMult = Math.max(1, g.bombBuffMult);
+                  const baseGemHr = g.gemsFromGemBombsHr / buffMult;
+                  const baseCherryHr = g.gemsFromCherryOnGemHr / buffMult;
+                  const baseRefillHr = (g.gemsFromBatteryHr + g.gemsFromD20Hr) / buffMult;
+                  const total10xExtraHr = g.gemsMainBombsHr - (baseGemHr + baseCherryHr + baseRefillHr);
+                  const rawMinsSum = Math.max(1e-9, g.elixir10xMinsHr + g.lb10xMinsHr);
+                  const elxExtraHr = g.elixir10xMinsHr > 0 ? total10xExtraHr * (g.elixir10xMinsHr / rawMinsSum) : 0;
+                  const lbExtraHr = g.lb10xMinsHr > 0 ? total10xExtraHr * (g.lb10xMinsHr / rawMinsSum) : 0;
+                  const elxNetHr = elxExtraHr - g.elixirFuelCostHr;
+                  const lbNetHr = lbExtraHr - g.lb10xPaidCostHr;
+                  const rows = [
+                    { n: `Gem Bomb (${g.bombCardMult}x card · 1x base)`, v: baseGemHr },
+                    { n: `Cherry Bomb (${g.bombCardMult}x card · 1x base)`, v: baseCherryHr },
+                    { n: `Battery + D20 Bombs (Refills · 1x base)`, v: baseRefillHr },
+                    ...(g.elixir10xMinsHr > 0 || g.elixirFuelCostHr > 0
+                      ? [{
+                          n: `${ico('elixir', 'iom-icon-sm')} Elixir 10x Bomb Buff (Net · +${fmtNum(elxExtraHr)} − ${fmtNum(g.elixirFuelCostHr)} fuel)`,
+                          v: elxNetHr,
+                          highlight: elxNetHr > 0,
+                        }]
+                      : []),
+                    ...(g.lb10xMinsHr > 0 || g.lb10xPaidCostHr > 0
+                      ? [{
+                          n: `${ico('lootbug', 'iom-icon-sm')} Lootbug 10x Bomb Buff (Net · +${fmtNum(lbExtraHr)}${g.lb10xPaidCostHr > 0 ? ` − ${fmtNum(g.lb10xPaidCostHr)} cost` : ' free'})`,
+                          v: lbNetHr,
+                        }]
+                      : []),
+                    { n: `Freebies (${g.fbPacksHr.toFixed(1)}/hr × ${g.fbGems}g + Jackpot/Refresh)`, v: g.gemsFromFreebiesHr },
+                    { n: `Stonks / Super / Ultra Stonks`, v: g.gemsFromStonksHr },
+                    { n: `Free Lootbug Gems`, v: g.gemsLootbugFreeHr },
+                    { n: `${ico('frogger', 'iom-icon-sm')} Frogger Drone (Fueled Gr.${g.froggerGrade} Net)`, v: g.froggerProfitHr, highlight: g.froggerProfitHr > 0 },
+                  ];
+                  return rows
+                    .map(
+                      (r) => `
+                  <tr class="${r.highlight ? 'row-highlight' : r.v < 0 ? 'muted' : ''}">
                     <td><strong>${r.n}</strong></td>
-                    <td class="num ${r.v < 0 ? 'delta-neg' : ''}">${r.v < 0 ? '-' : ''}${fmtNum(Math.abs(r.v))}</td>
-                    <td class="num ${r.v < 0 ? 'delta-neg' : ''}">${r.v < 0 ? '-' : ''}${fmtNum(Math.abs(r.v * 24))}</td>
-                    <td class="num">${r.v >= 0 ? fmtPct((r.v / Math.max(1, g.maxGemsPerHr)) * 100, 1) : 'cost'}</td>
+                    <td class="num ${r.v < 0 ? 'delta-neg' : r.highlight ? 'delta-pos' : ''}">${r.v < 0 ? '-' : ''}${fmtNum(Math.abs(r.v))}</td>
+                    <td class="num ${r.v < 0 ? 'delta-neg' : r.highlight ? 'delta-pos' : ''}">${r.v < 0 ? '-' : ''}${fmtNum(Math.abs(r.v * 24))}</td>
+                    <td class="num">${r.v >= 0 ? fmtPct((r.v / Math.max(1, g.maxGemsPerHr)) * 100, 1) : 'net cost'}</td>
                   </tr>`
-                  )
-                  .join('')}
+                    )
+                    .join('');
+                })()}
               </tbody>
             </table>
           </div>
-          <h4>⏱️ Time to Save for Major Gem Milestones (at Max Gem Setup)</h4>
+          <h4>⏱️ Time to Save for Upcoming Major Gem Milestones (at Max Gem Setup)</h4>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Milestone</th><th>Gem Cost</th><th>Est. Time (Max Setup)</th></tr></thead>
+              <thead><tr><th>Upcoming Milestone</th><th>Gem Cost</th><th>Est. Time (Max Setup)</th></tr></thead>
               <tbody>
-                ${gemTargets
-                  .map((t) => `<tr><td>${t.name}</td><td class="num">${fmtNum(t.cost)}</td><td class="num">${fmtDuration(t.cost / Math.max(1, g.maxGemsPerHr))}</td></tr>`)
-                  .join('')}
+                ${
+                  gemTargets.length
+                    ? gemTargets
+                        .map((t) => `<tr><td>${t.name}</td><td class="num">${fmtNum(t.cost)}</td><td class="num">${fmtDuration(t.cost / Math.max(1, g.maxGemsPerHr))}</td></tr>`)
+                        .join('')
+                    : '<tr><td colspan="3" class="muted">All tracked Tribute &amp; Butterfly gem milestones completed! ✓</td></tr>'
+                }
               </tbody>
             </table>
           </div>
+          ${
+            completedMajorTargets.length
+              ? `<div class="muted" style="font-size:11.5px;margin-top:6px">✓ Already unlocked: ${esc(completedMajorTargets.join(', '))}</div>`
+              : ''
+          }
         </div>
 
         <!-- Cherry into Gem vs D20 Calculator (Exact tabatkins.com/obelisk/cherry) -->
@@ -9571,7 +9695,14 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
 
     $('selBombCard').addEventListener('change', (e) => { state.gemOpts.bombCardMult = Number(e.target.value) || 0; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
     $('inpFreebieUp').addEventListener('change', (e) => { state.gemOpts.freebieUptime = Math.max(0, Math.min(100, Number(e.target.value) || 0)); persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
-    $('inpGemBombVal').addEventListener('change', (e) => { state.gemOpts.gemBombChancePct = Math.max(0, Math.min(100, Number(e.target.value) || 0)); persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
+    $('inpGemBombVal').addEventListener('change', (e) => {
+      const v = Number(e.target.value);
+      state.gemOpts.gemBombChancePct = v > 0 ? Math.min(100, v) : null;
+      persistPrefs();
+      renderHeaderAndKpis();
+      renderGemsBarsTab();
+    });
+    if ($('btnGemBombReset')) $('btnGemBombReset').addEventListener('click', () => { state.gemOpts.gemBombChancePct = null; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
     $('chkBuyLb10x').addEventListener('change', (e) => { state.gemOpts.buyLb10x = e.target.checked; persistPrefs(); renderHeaderAndKpis(); renderGemsBarsTab(); });
     $('inpCherryD20').addEventListener('change', (e) => { state.gemOpts.cherryD20Charges = Math.max(20, Number(e.target.value) || 20); renderGemsBarsTab(); });
     $('chkCherryFounder').addEventListener('change', (e) => { state.gemOpts.cherryFounder = e.target.checked; persistPrefs(); renderGemsBarsTab(); });
@@ -10569,7 +10700,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
           });
           Object.assign(state.gemOpts, {
             freebieUptime: r.manualPrefs.freebieUptime ?? state.gemOpts.freebieUptime,
-            gemBombChancePct: r.manualPrefs.gemBombChancePct ?? state.gemOpts.gemBombChancePct,
+            gemBombChancePct: r.manualPrefs.gemBombChancePct > 0 ? r.manualPrefs.gemBombChancePct : null,
             bombCardMult: r.manualPrefs.bombCardMult ?? state.gemOpts.bombCardMult,
             buyLb10x: r.manualPrefs.buyLb10x ?? state.gemOpts.buyLb10x,
             cherryFounder: r.manualPrefs.cherryFounder ?? state.gemOpts.cherryFounder,
