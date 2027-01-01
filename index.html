@@ -6290,7 +6290,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const w5 = ext.axolotl > 0 ? (1 + ext.axolotl) * 0.03 : 0;
     const geoOn = ext.geoduckUnlocked !== undefined ? Boolean(ext.geoduckUnlocked) : (ext.geoduckChests || 0) > 0;
     const geoCap = asc2 ? 0.75 : 0.5;
-    const geoChests = ext.geoduckChests > 0 ? ext.geoduckChests : (asc2 ? 300 : 200);
+    const geoChests = typeof ext.geoduckChests === 'number' ? Math.max(0, ext.geoduckChests) : (asc2 ? 300 : 200);
     const w8 = geoOn ? Math.min(geoChests * 0.0025, geoCap) : 0;
     const avada = ext.avada ? 1 : 0;
     const w9 = avada * 5;
@@ -11313,7 +11313,11 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     const isDinoGoal = cfg.goal === 'dino_quest';
     const ext = cfg.externals;
     const geoChecked = ext.geoduckUnlocked !== undefined ? Boolean(ext.geoduckUnlocked) : (ext.geoduckChests || 0) > 0;
+    const geoMaxChests = cfg.asc2 ? 300 : 200;
     const geoCapPct = cfg.asc2 ? 75 : 50;
+    const geoChestsVal = typeof ext.geoduckChests === 'number' ? Math.max(0, ext.geoduckChests) : geoMaxChests;
+    const geoBonusPct = geoChecked ? Math.min(geoChestsVal * 0.25, geoCapPct) : 0;
+    const geoBonusStr = Number.isInteger(geoBonusPct) ? String(geoBonusPct) : geoBonusPct.toFixed(2).replace(/0$/, '');
 
     const upgGroups = [
       { id: 'gems', title: '💎 Gem Upgrades (Dynamic Cap: Arch Lv + 4)', items: visibleUpgrades.filter((u) => u.cur === 'gems') },
@@ -11398,8 +11402,8 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       <div class="manual-panel" id="archSetupSection">
         <div class="manual-panel-head">
           <span class="manual-tag">✏️ Manual Inputs — Profile, Ascension &amp; External Bonuses</span>
-          <span class="manual-hint">Hestia, Hades, Axolotl, Dino, Geoduck D7T1, Avada Keda-, Block Bonker &amp; DC14 auto-sync from EXPORTSTATS.</span>
-          <button type="button" class="btn btn-ghost btn-sm" id="btnArchSyncExt">↺ Sync from EXPORTSTATS</button>
+          <span class="manual-hint">Hestia, Hades, Axolotl, Dino, Geoduck D7T1, Avada Keda-, Block Bonker &amp; DC14 auto-sync from your loaded Save JSON.</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnArchSyncExt">↺ Sync from Save JSON</button>
         </div>
         <div class="manual-fields" style="margin-bottom:8px">
           <div class="field">
@@ -11440,9 +11444,13 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         <div class="manual-fields">
           <label class="manual-check-label"><input type="checkbox" id="chkArchAsc1" ${cfg.asc1 ? 'checked' : ''} /> Ascension 1 (Ob66+)</label>
           <label class="manual-check-label"><input type="checkbox" id="chkArchAsc2" ${cfg.asc2 ? 'checked' : ''} ${!cfg.asc1 ? 'disabled' : ''} /> Ascension 2</label>
-          <label class="manual-check-label" title="D7T1 Glimmering Geoduck: +0.25% Arch Fragments per Mythic Chest opened (capped at +${geoCapPct}%; assumes capped when checked).">
-            <input type="checkbox" id="chkExtGeoduck" ${geoChecked ? 'checked' : ''} /> Geoduck D7T1 (+${geoCapPct}% Frags) ${autoExt.geoduckUnlocked ? '(JSON ✓)' : ''}
-          </label>
+          <span class="manual-check-label">
+            <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+              <input type="checkbox" id="chkExtGeoduck" ${geoChecked ? 'checked' : ''} /> Geoduck D7T1 (+${geoChecked ? geoBonusStr : geoCapPct}% Frags) ${autoExt.geoduckUnlocked ? '(JSON ✓)' : ''}
+            </label>
+            ${tip(`D7T1 Glimmering Geoduck grants +0.25% Arch Fragments per Mythic Chest (not Mythic Relics). Find your count in Relics → Summary (Mythic Chest count at the top). Capped at +50% (200 Mythic Chests) in Asc0/1, or +75% (300 Mythic Chests) in Asc2 per IOM Wiki Archaeology Ascension rules.`)}
+            ${geoChecked ? `<span class="arch-cap-entry" style="margin-left:6px;padding-left:8px;border-left:1px solid rgba(245,158,11,0.35)"><span class="muted" style="font-size:11px;font-weight:600">Mythic Chests</span><input type="number" id="inpExtGeoChests" value="${geoChestsVal}" min="0" max="9999" step="1" style="width:62px;padding:2px 5px;text-align:center;font-weight:700" /><span class="arch-cap-slash ${geoChestsVal >= geoMaxChests ? 'is-maxed' : ''}">/ ${geoMaxChests}</span></span>` : ''}
+          </span>
           <label class="manual-check-label"><input type="checkbox" id="chkExtAvada" ${ext.avada ? 'checked' : ''} /> Avada Keda- ${autoExt.avada ? '(JSON ✓)' : ''}</label>
           <label class="manual-check-label"><input type="checkbox" id="chkExtBB" ${ext.blockBonker ? 'checked' : ''} /> Block Bonker ${autoExt.blockBonker ? '(JSON ✓)' : ''}</label>
           <label class="manual-check-label"><input type="checkbox" id="chkExtDc14" ${ext.dc14 ? 'checked' : ''} /> DC14 (+10% Frags) ${autoExt.dc14 ? '(JSON ✓)' : ''}</label>
@@ -11892,7 +11900,10 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     bindNum('selExtArchCard', (v) => { cfg.externals.archCard = Math.max(0, Math.min(4, Math.round(v))); });
     bindChk('chkExtGeoduck', (v) => {
       cfg.externals.geoduckUnlocked = v;
-      cfg.externals.geoduckChests = v ? (cfg.asc2 ? 300 : 200) : 0;
+      if (v && !(cfg.externals.geoduckChests > 0)) cfg.externals.geoduckChests = cfg.asc2 ? 300 : 200;
+    });
+    bindNum('inpExtGeoChests', (v) => {
+      cfg.externals.geoduckChests = Math.max(0, Math.round(v));
     });
     bindChk('chkExtAvada', (v) => { cfg.externals.avada = v ? 1 : 0; });
     bindChk('chkExtBB', (v) => { cfg.externals.blockBonker = v ? 1 : 0; });
@@ -11903,9 +11914,12 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
     if ($('btnArchSyncExt')) {
       $('btnArchSyncExt').addEventListener('click', () => {
         const ae = ARCH.extractAutoExternals(p);
+        const keepChests = typeof cfg.externals.geoduckChests === 'number' && cfg.externals.geoduckChests > 0
+          ? cfg.externals.geoduckChests
+          : (ae.geoduckUnlocked ? (cfg.asc2 ? 300 : 200) : 0);
         Object.assign(cfg.externals, {
           hestia: ae.hestia, hades: ae.hades, axolotl: ae.axolotl, dino: ae.dino,
-          geoduckUnlocked: ae.geoduckUnlocked, geoduckChests: ae.geoduckUnlocked ? (cfg.asc2 ? 300 : 200) : 0,
+          geoduckUnlocked: ae.geoduckUnlocked, geoduckChests: keepChests,
           avada: ae.avada, blockBonker: ae.blockBonker, dc14: ae.dc14,
         });
         state.archSimResult = null;
