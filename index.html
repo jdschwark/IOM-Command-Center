@@ -8440,16 +8440,16 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                   ob.canPierce
                     ? 'CAN PIERCE NOW ✓'
                     : ob.canPiercePotential
-                    ? 'BEATABLE W/ PUSH ✓'
-                    : `NEED ${fmtNum(ob.potentialGapMult)}x (AFTER PUSH)`
+                    ? 'BEATABLE AT MAX POTENTIAL ✓'
+                    : `NEED ${fmtNum(ob.potentialGapMult)}x (AT MAX POTENTIAL)`
                 }
               </span>
             </div>
             <div class="stat-grid">
               <div class="stat-box">
-                <div class="lbl">Pickaxe Dmg (Raw → Push)</div>
+                <div class="lbl">Pickaxe Dmg (Current → Max Potential)</div>
                 <div class="val num" style="color:var(--cyan)">${fmtNum(ob.pickDmg)}${ob.readyPushMult > 1.01 ? ` <span style="font-size:13px;color:var(--emerald)">→ ${fmtNum(ob.potentialDmg)}</span>` : ''}</div>
-                <div class="sub">${ob.readyPushMult > 1.01 ? `Ready push: ${fmtNum(ob.readyPushMult)}x · Crit: ${fmtNum(ob.avgCritMult)}x` : `Avg Crit: ${fmtNum(ob.avgCritMult)}x (all push buffs active)`}</div>
+                <div class="sub">${ob.readyPushMult > 1.01 ? `Max potential: ${fmtNum(ob.readyPushMult)}x · Crit: ${fmtNum(ob.avgCritMult)}x` : `Avg Crit: ${fmtNum(ob.avgCritMult)}x (at max potential)`}</div>
               </div>
               <div class="stat-box">
                 <div class="lbl">Ob${ob.nextOb} Eff. Armor</div>
@@ -8467,15 +8467,15 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                   ob.canPierce
                     ? fmtNum(ob.fightsNeeded, 0)
                     : ob.canPiercePotential
-                    ? `~${fmtNum(ob.potentialFightsNeeded, 0)} (push)`
+                    ? `~${fmtNum(ob.potentialFightsNeeded, 0)} (max pot.)`
                     : 'Blocked'
                 }</div>
                 <div class="sub">${
                   ob.canPierce
                     ? fmtNum(ob.dmgPerFight) + '/fight'
                     : ob.canPiercePotential
-                    ? fmtNum(ob.potentialDmgPerFight) + '/fight w/ push'
-                    : `Short ${fmtNum(ob.potentialGapMult)}x even after push`
+                    ? fmtNum(ob.potentialDmgPerFight) + '/fight at max potential'
+                    : `Short ${fmtNum(ob.potentialGapMult)}x at max potential`
                 }</div>
               </div>
             </div>
@@ -8485,7 +8485,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                     ${
                       ob.pushBoosts.length > 0
                         ? `<div>
-                            <strong>⚡ Ready-Now Push Potential (${fmtNum(ob.readyPushMult)}x → ${fmtNum(ob.potentialDmg)}):</strong>
+                            <strong>⚡ Max Damage Potential (${fmtNum(ob.readyPushMult)}x → ${fmtNum(ob.potentialDmg)}):</strong>
                             <span class="muted">${ob.canPiercePotential ? `Theoretically pierces Ob${ob.nextOb} armor right now!` : `Gets you to ${fmtPct((ob.potentialDmg / Math.max(1, ob.effectiveArmor)) * 100, 1)} of Ob${ob.nextOb} armor.`}</span>
                             <div class="ob-push-chips">
                               ${ob.pushBoosts
@@ -12049,9 +12049,9 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
       const hasPushApplied = f.includeObPush && f.pushMultApplied > 1.01;
       const simMultLabel =
         hasPushApplied && whatIfMult !== 1
-          ? `Ready Push ${fmtNum(f.pushMultApplied)}x × ${whatIfMult}x What-If = ${fmtNum(f.totalDmgMult)}x`
+          ? `Max Damage Potential ${fmtNum(f.pushMultApplied)}x × ${whatIfMult}x What-If = ${fmtNum(f.totalDmgMult)}x`
           : hasPushApplied
-          ? `Ready Push ${fmtNum(f.pushMultApplied)}x`
+          ? `Max Damage Potential ${fmtNum(f.pushMultApplied)}x`
           : whatIfMult !== 1
           ? `${whatIfMult}x What-If Damage`
           : 'Current Export Stats';
@@ -12065,23 +12065,23 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
         pot.verdict === 'ready'
           ? 'CAN PIERCE NOW ✓'
           : pot.verdict === 'beatable_push'
-          ? `THEORETICALLY BEATABLE W/ PUSH (${fmtNum(pot.readyPushMult)}x) ✓`
+          ? `THEORETICALLY BEATABLE AT MAX POTENTIAL (${fmtNum(pot.readyPushMult)}x) ✓`
           : f.canBreakArmor
           ? `SIM BREAKS ARMOR (${fmtNum(f.totalDmgMult)}x) ✓`
-          : `SHORT ${fmtNum(pot.potentialGapMult)}x AFTER PUSH`;
+          : `SHORT ${fmtNum(pot.potentialGapMult)}x AT MAX POTENTIAL`;
       toolHtml = `
         <div class="sub-card">
           <div class="card-header" style="margin-bottom:10px">
             <div>
               <h3 class="card-title">${ico('obelisk')} Obelisk Fight &amp; What-If Damage Simulator</h3>
-              <p class="card-sub">Exact Armor-before-Crit math with nested Crit × Super × Ultra × Omega + Potential Push &amp; 8-Obelisk Forecast</p>
+              <p class="card-sub">Exact Armor-before-Crit math with nested Crit × Super × Ultra × Omega + Max Damage Potential &amp; 8-Obelisk Forecast</p>
             </div>
             <span class="badge ${topBadgeCls}">${topBadgeTxt}</span>
           </div>
           <div class="manual-panel">
             <div class="manual-panel-head">
               <span class="manual-tag">✏️ Manual Inputs — Obelisk Fight &amp; What-If Damage</span>
-              <span class="manual-hint">Check Ready-Now Push to include unmaxed Damage Contracts &amp; unpopped items, then stack any What-If multiplier on top.</span>
+              <span class="manual-hint">Check Max Damage Potential to include unmaxed Damage Contracts &amp; unpopped items, then stack any What-If multiplier on top.</span>
             </div>
             <div class="manual-fields">
               <div class="field">
@@ -12090,7 +12090,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
               </div>
               <label class="manual-check-label" title="Applies all unmaxed Pickaxe Damage Contracts &amp; unpopped Hamburger / Primal Meat / Rock Cake multiplicatively BEFORE What-If Damage Multi." style="align-self:flex-end">
                 <input type="checkbox" id="chkCalcObPush" ${includeObPush && pot.readyPushMult > 1.01 ? 'checked' : ''} ${pot.readyPushMult <= 1.01 ? 'disabled' : ''} />
-                <span>⚡ Include Ready-Now Push ${pot.readyPushMult > 1.01 ? `(${fmtNum(pot.readyPushMult)}x)` : '(Maxed)'}</span>
+                <span>⚡ Include Max Damage Potential ${pot.readyPushMult > 1.01 ? `(${fmtNum(pot.readyPushMult)}x)` : '(Maxed)'}</span>
               </label>
               <div class="field">
                 <label>What-If Damage Multi (×)</label>
@@ -12131,7 +12131,7 @@ window.IOM_DATA = {"ores":[{"index":1,"name":"Tin","baseCost":5.0,"hpText":"10.0
                   ${
                     pot.pushBoosts.length > 0
                       ? `<div>
-                          <strong>⚡ Ready-Now Push Potential (${fmtNum(pot.readyPushMult)}x → ${fmtNum(pot.potentialDmg)}):</strong>
+                          <strong>⚡ Max Damage Potential (${fmtNum(pot.readyPushMult)}x → ${fmtNum(pot.potentialDmg)}):</strong>
                           <span class="muted">${pot.canPiercePotential ? `Theoretically pierces Ob${f.targetOb} armor (~${fmtNum(pot.potentialFightsNeeded, 0)} fights)!` : `Reaches ${fmtPct((pot.potentialDmg / Math.max(1, f.stats.armor)) * 100, 1)} of Ob${f.targetOb} armor.`}</span>
                           <div class="ob-push-chips">
                             ${pot.pushBoosts
